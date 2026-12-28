@@ -34,7 +34,7 @@ agent has waited 15 minutes, this skill suggests it.
 
 | | |
 |---|---|
-| Windows 11 | Daily use. Emulator 36.6 and 37.3, Android 7, 10, 14, 15 (tablet), 16 and 17, with Gradle and Flutter tests |
+| Windows 11 | Real use by several agents. Emulator 36.6 and 37.3, Android 7, 10, 14, 15 (tablet), 16 and 17, with Gradle and Flutter tests |
 | Linux (Ubuntu, x86_64) | Real emulators with Android 14 on GitHub's machines: reservations, two at once, the hook, release and game mode |
 | macOS (Intel) | The same with one emulator |
 | macOS (Apple chip) | Only the automated tests. GitHub's machines cannot run an emulator there, so [reports](https://github.com/calvin-iyer/local-android-emulators/issues) are welcome |
