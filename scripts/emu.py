@@ -160,6 +160,7 @@ def main():
 
     if args.action in ("reserve", "prepare"):
         me = owner()
+        leases.purge()
         news = leases.events(me)
         if not getattr(args, "json", False):
             for text in news:
@@ -185,10 +186,16 @@ def main():
             show_ready(leases, details)
         return 3 if state == "waiting" else 0
     if args.action == "release":
-        closed = leases.release(owner(), args.label)
+        me = owner()
+        closed = leases.release(me, args.label)
+        for text in leases.events(me):
+            print(text)
         print(f"Released: {', '.join(closed)}" if closed else "You had no emulator. If you were waiting, you left the queue.")
     elif args.action == "status":
         print(json.dumps(leases.status())) if args.json else show_status(leases)
+        me = None if args.json else find_owner(leases.machine, name=args.owner, pid=args.pid)
+        for text in leases.events(me) if me else ():
+            print(text)
     elif args.action == "catalog":
         print(json.dumps(leases.catalog())) if args.json else show_catalog(leases)
     elif args.action == "cleanup":

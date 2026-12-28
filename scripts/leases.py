@@ -185,7 +185,7 @@ class Leases:
                 doomed.append((lease, None))
             elif lease["state"] == "starting" and not worker and now - lease["created"] > ONLINE_LIMIT:
                 doomed.append((lease, "its start was interrupted"))
-            elif lease["emulator"] and not self.running(lease, processes) and not worker:
+            elif lease["emulator"] and not self.running(lease, processes) and (lease["state"] == "ready" or not worker):
                 doomed.append((lease, "the emulator closed by itself or was closed outside this tool." + self.machine.keep_evidence(lease["name"])))
             elif not worker and now - lease["used"] > IDLE and not self.is_busy(lease, processes):
                 doomed.append((lease, f"it was not used for {IDLE // 60} minutes"))
@@ -244,6 +244,7 @@ class Leases:
         return True
 
     def release(self, owner, label=None):
+        self.purge()  # so that the log of an emulator that crashed is kept, and its agent is told
         with self.change() as db:
             for row in db.execute("select * from waiting").fetchall():
                 if self.is_same(row, owner) and label in (None, row["label"]):

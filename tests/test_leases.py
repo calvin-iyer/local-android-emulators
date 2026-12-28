@@ -164,7 +164,10 @@ class Case(unittest.TestCase):
             self.ready(owner, limit=6000); order.append(owner.id); self.leases.release(owner)
         threads = []
         for n in "abc":
-            threads.append(threading.Thread(target=work, args=(self.agent(n),))); threads[-1].start(); self.pc.sleep(8)
+            threads.append(threading.Thread(target=work, args=(self.agent(n),))); threads[-1].start()
+            end = time.monotonic() + 30
+            while n not in [w["owner"] for w in self.leases.rows("select owner from waiting")] and time.monotonic() < end: time.sleep(0.01)
+            self.pc.sleep(8)
         self.leases.release(first)
         [t.join() for t in threads]
         self.assertEqual(order, ["a", "b", "c"])
@@ -327,6 +330,15 @@ class Case(unittest.TestCase):
     def test_emulator_that_closed_is_reported(self):
         a = self.agent("a"); lease = self.ready(a); self.pc.kill(lease["emulator"]); self.leases.purge()
         self.assertRegex(self.leases.events(a)[0], r"closed by itself.*tool\. Its exit code was 0x5\. Its log: x\.log\.$"); self.assertEqual(self.leases.mine(a), [])
+
+    def test_crash_is_reported_when_the_agent_only_releases(self):
+        a = self.agent("a"); lease = self.ready(a); self.pc.kill(lease["emulator"])
+        self.assertEqual(self.leases.release(a), []); self.assertRegex(self.leases.events(a)[0], "closed by itself")
+
+    def test_crash_is_noticed_while_the_command_that_reserved_still_runs(self):
+        a = self.agent("a"); lease = self.ready(a)
+        with self.leases.change() as db: db.execute("update leases set worker=?, worker_started=?", (a.pid, a.started))
+        self.pc.kill(lease["emulator"]); self.leases.purge(); self.assertRegex(self.leases.events(a)[0], "closed by itself")
 
     def test_new_session_id_in_the_same_process_keeps_the_emulator(self):
         a = self.agent("a"); lease = self.ready(a)
