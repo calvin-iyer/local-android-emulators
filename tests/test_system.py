@@ -67,6 +67,16 @@ class System(unittest.TestCase):
         self.assertTrue(until(lambda: child.pid not in self.pc.processes()))
         self.pc.kill(child.pid)  # already gone
 
+    @unittest.skipUnless(POSIX, "macOS and Linux")
+    def test_kill_ends_the_helpers_of_an_emulator_and_nothing_else(self):
+        leader = subprocess.Popen(["bash", "-c", "sleep 61 & echo $!; wait"], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        helper, member = int(leader.stdout.readline()), self.child()
+        self.pc.kill(leader.pid)
+        leader.communicate(timeout=10)
+        self.assertTrue(until(lambda: self.pc.started(helper) is None))
+        self.pc.kill(member.pid)  # in the group of this test, which must survive
+        self.assertTrue(until(lambda: self.pc.started(member.pid) is None))
+
     def test_port(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))

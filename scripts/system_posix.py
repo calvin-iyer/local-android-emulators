@@ -128,8 +128,13 @@ def processes():
 
 
 def kill(pid):
+    """End a program. An emulator leads its own process group, so its helpers end too. Else its netsimd writes a last report
+    into the folder that was just removed."""
     try:
-        os.kill(pid, signal.SIGKILL)
+        if os.getpgid(pid) == pid:
+            os.killpg(pid, signal.SIGKILL)
+        else:
+            os.kill(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
 
