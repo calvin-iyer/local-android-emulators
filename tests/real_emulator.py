@@ -40,6 +40,18 @@ def hook(command, session="mine", pid=None):
     return "deny" in answer
 
 
+def users_of(folder):
+    """Programs that have this folder as their temporary folder (Linux)."""
+    found = {}
+    for file in Path("/proc").glob("[0-9]*/environ"):
+        try:
+            if f"TMPDIR={folder}\0".encode() in file.read_bytes():
+                found[int(file.parent.name)] = (file.parent / "cmdline").read_bytes().replace(b"\0", b" ").decode()[:300]
+        except OSError:
+            pass
+    return found
+
+
 def qemus():
     return [pid for pid, (_, name) in pc.processes().items() if name.startswith("qemu-system")]
 
@@ -68,7 +80,12 @@ if not SLOW:
     print("Data next to the AVDs:", {f.name: sum(x.stat().st_size for x in f.rglob("*") if x.is_file()) >> 20 for f in pc.tmp.iterdir()}, "MB")
     assert any(f.name.endswith(".qcow2") or f.stat().st_size > 2**20 for f in (pc.tmp / one["name"]).rglob("*") if f.is_file())
 
+    folder = pc.tmp / two["name"]
+    print("Programs:", users_of(folder), "\nFiles:", [str(f.relative_to(folder)) for f in folder.rglob("*")], flush=True)
     emu("release", "--label", "two")
+    for _ in range(12):
+        print(f"{time.time():.1f}", folder.exists() and [folder.stat().st_mtime, *folder.rglob("*")], users_of(folder), flush=True)
+        time.sleep(0.5)
     left = [str(f) for f in (pc.tmp / two["name"]).rglob("*")]
     sockets = subprocess.run("(ss -tanp || netstat -anp tcp) 2>/dev/null | grep -E '556[0-9]'", shell=True, capture_output=True, text=True).stdout
     print("Left behind:", left, "\nSockets:\n" + sockets, "\nProcesses:", {pid: p for pid, p in pc.processes().items() if p[0] == 1}, flush=True)

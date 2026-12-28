@@ -32,6 +32,7 @@ On a 16-thread PC with 64 GB of RAM, Windows 11, emulator 36.6.11 and Windows Hy
 | Changed data goes to the temporary folder | So `TEMP` (`TMPDIR` on macOS and Linux) is set to a folder next to the AVDs |
 | Android 7 crashes in most starts | Its kernel panics in `goldfish_dma_mmap`. With `-feature -GLDMA,-GLDMA2`, 8 of 8 starts worked, and 14 of 14 on emulator 37.3.10. The first two starts right after that update hung for an unknown reason |
 | Vulkan on Android 17 crashes emulator 36.6.11 | With `-gpu host -feature Vulkan`, `cmd gpu vkjson` ended the emulator with `FATAL: Unhandled V`. Android 14 was fine, and so were both with emulators 37.2.13 and 37.3.10. `-gpu host` alone gives no Vulkan device |
+| A slow start looks like a hung one | GitHub's Intel Mac was online after about 2 minutes and started after 10, always using about one CPU core. A hung start uses almost none. So a start is given up early only if it uses less than 0.2 of a core |
 | `sys.boot_completed` comes before the screen is drawn | Android 7 screenshots were black for about 1 s. So "ready" also waits for the home or lock screen |
 
 ## Differences between systems

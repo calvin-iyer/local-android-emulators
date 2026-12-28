@@ -271,12 +271,14 @@ class Case(unittest.TestCase):
         self.pc.jump += 31 * 60; self.leases.purge(); self.assertEqual(self.leases.mine(a), [])
 
     def test_abandoned_while_booting(self):
-        a = self.agent("a"); self.leases.reserve(a, {}, limit=8)
+        a = self.agent("a"); self.pc.booted = lambda serial: False; self.leases.reserve(a, {}, limit=8)
         self.pc.jump += 31 * 60; self.leases.purge(); self.assertEqual(self.leases.mine(a), [])
 
     def test_killed_reserve_continues(self):
         a, b = map(self.agent, "ab")
+        self.pc.online_after = 1e6
         self.leases.reserve(a, {}, limit=2)
+        self.pc.online_after = 5
         first = self.leases.mine(a)[0]
         self.assertEqual(first["state"], "starting")
         self.assertEqual(self.ready(a)["name"], first["name"])
