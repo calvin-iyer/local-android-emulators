@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import uuid
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -304,7 +305,10 @@ class Leases:
                           f"limit. Use one of those versions, or ask the user to replace one or to allow '{name}' in extra.json.")
         with self.change() as db:  # a second agent with the same need waits here, then finds the AVD
             if name not in [a["name"] for a in self.machine.avds()]:
-                self.machine.create_avd(name, image)
+                try:
+                    self.machine.create_avd(name, image)
+                except (OSError, subprocess.SubprocessError) as error:
+                    raise Refused(f"An AVD for {image['package']} could not be created: {error}")
                 db.execute("insert or replace into settings values(?,?)", (f"created:{name}", "1"))
         return name
 

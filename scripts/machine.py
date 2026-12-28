@@ -15,7 +15,19 @@ else:
     import system_posix as system
 
 SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or system.SDK)
-AVD_HOME = Path(os.environ.get("ANDROID_AVD_HOME") or Path.home() / ".android" / "avd")
+
+
+def avd_folder(variables):
+    """Where the AVDs are. The variables are the ones that the emulator itself reads."""
+    if variables.get("ANDROID_AVD_HOME"):
+        return Path(variables["ANDROID_AVD_HOME"])
+    for name in ("ANDROID_USER_HOME", "ANDROID_EMULATOR_HOME"):
+        if variables.get(name) and (Path(variables[name]) / "avd").is_dir():
+            return Path(variables[name]) / "avd"
+    return Path.home() / ".android" / "avd"
+
+
+AVD_HOME = avd_folder(os.environ)
 SERVICES = {"google_apis_playstore": "play", "google_apis": "google"}
 
 
@@ -160,6 +172,7 @@ class Machine:
         return folder_size(Path(avd["folder"])) / 2**30
 
     def create_avd(self, name, image):
+        self.avd_home.mkdir(parents=True, exist_ok=True)  # else avdmanager silently uses another folder
         device = "medium_tablet" if image["form"] == "tablet" else "pixel_6"
         env = {**os.environ, "ANDROID_AVD_HOME": str(self.avd_home)}
         result = subprocess.run([str(SDK / "cmdline-tools" / "latest" / "bin" / system.AVDMANAGER), "create", "avd", "-n", name,

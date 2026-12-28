@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-24.04, python: "3.9" }
           - { os: ubuntu-latest, python: "3.x" }
           - { os: macos-latest, python: "3.x" }
           - { os: macos-15-intel, python: "3.9" }
@@ -45,6 +45,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      - name: Install the desktop's program launcher
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -qq libglib2.0-bin
       - run: python tests/test_leases.py
       - run: python tests/test_hook.py
       - run: python tests/test_system.py -v

@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 import leases as rules
@@ -212,6 +213,11 @@ class Case(unittest.TestCase):
         self.leases.reserve(a, {}, limit=8)  # stops while Android is still starting
         self.assertEqual(self.leases.mine(a)[0]["state"], "booting")
         self.waits(b, "not enough memory")
+
+    def test_failed_avd_creation_is_explained(self):
+        self.pc.create_avd = mock.Mock(side_effect=OSError("no space"))
+        with self.assertRaisesRegex(Refused, "no space"):
+            self.ready(self.agent("a"), tablet=True, play=True)
 
     def test_emulator_that_turns_into_qemu(self):
         """macOS and Linux: the emulator's own process becomes qemu, so there is no child."""

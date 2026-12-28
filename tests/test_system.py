@@ -1,6 +1,6 @@
 """The parts that touch this computer, run for real on Windows, macOS and Linux. No Android SDK is needed."""
 import os
-import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -128,6 +128,23 @@ class System(unittest.TestCase):
                              f"{tmp}|-avd lease-x -port 5560 -no-audio -no-boot-anim -no-window -read-only")
             self.pc.kill(pid)
 
+    def test_avd_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            self.assertEqual(machine.avd_folder({"ANDROID_USER_HOME": folder}), Path.home() / ".android" / "avd")
+            (home / "avd").mkdir()
+            self.assertEqual(machine.avd_folder({"ANDROID_USER_HOME": folder}), home / "avd")
+            self.assertEqual(machine.avd_folder({"ANDROID_AVD_HOME": "x", "ANDROID_USER_HOME": folder}), Path("x"))
+
+    def test_first_avd_gets_its_folder(self):
+        def avdmanager(command, env, **_):  # the real one uses another folder if this one is missing
+            if Path(env["ANDROID_AVD_HOME"]).is_dir():
+                (Path(env["ANDROID_AVD_HOME"]) / "x.ini").write_text("")
+            return mock.Mock(stdout="", stderr="")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Machine, "avd_home", Path(folder) / "a" / "avd"), \
+                mock.patch.object(machine.subprocess, "run", avdmanager):
+            self.pc.create_avd("x", {"form": "phone", "package": "p"})
+
     def test_read_only_files_of_an_avd_are_deleted(self):
         with tempfile.TemporaryDirectory() as folder:
             avd = Path(folder) / "x.avd"
@@ -148,7 +165,7 @@ class System(unittest.TestCase):
             self.assertEqual(emu.find_owner(self.pc).pid, 60)
 
 
-@unittest.skipUnless(POSIX, "macOS and Linux")
+@unittest.skipUnless(MAC or shutil.which("gio") or os.environ.get("CI") and POSIX, "macOS, or Linux with 'gio' (package libglib2.0-bin)")
 class Shortcuts(unittest.TestCase):
     def test_shortcuts_run_the_command(self):
         """Make the real shortcuts, for a folder with awkward characters, and start one."""
@@ -164,12 +181,7 @@ class Shortcuts(unittest.TestCase):
             for path in made:
                 self.assertTrue(Path(path).exists(), path)
             on = next(p for p in made if "on." in Path(p).name)
-            if MAC:
-                subprocess.run(["open", on], check=True, timeout=30)
-            else:
-                line = next(text for text in Path(on).read_text().splitlines() if text.startswith("Exec="))
-                words = shlex.split(line[5:].replace("\\\\", "\\"))
-                subprocess.run([w.replace("%%", "%") for w in words], check=True, timeout=30)
+            subprocess.run(["open", on] if MAC else ["gio", "launch", on], check=True, timeout=30)
             self.assertTrue(until(lambda: result.exists() and result.read_text(), 30))
             self.assertEqual(result.read_text(), f"{folder}|game on")
 
