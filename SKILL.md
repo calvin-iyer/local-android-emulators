@@ -5,10 +5,10 @@ description: Use before touching any Android emulator on this PC - starting one,
 
 # Local Android emulators
 
-Several agents share this Windows PC. Each one reserves its own emulator, and nobody touches another agent's. A hook refuses
+Several agents share this computer. Each one reserves its own emulator, and nobody touches another agent's. A hook refuses
 device commands without a reservation.
 
-All commands: `python "${CLAUDE_SKILL_DIR}/scripts/emu.py" <action>`. If that variable is empty, use this skill's folder.
+All commands: `python "${CLAUDE_SKILL_DIR}/scripts/emu.py" <action>`, with `python3` on macOS and Linux. If that variable is empty, use this skill's folder.
 
 ## Get an emulator
 
@@ -73,6 +73,7 @@ apps that are not yours. Use it only when the test needs the account.
 | `did not start in 2 tries` | The AVD's data may be damaged. Tell the user; `prepare` repairs it by wiping it |
 | `Another emulator instance is running` | Something outside this tool holds that AVD. `status` lists it. Tell the user |
 | The emulator disappears when an app uses Vulkan | Emulator 36.6 crashes with Vulkan on Android 17, and 37.3 does not. Tell the user to update the emulator, or use `--api 34` |
+| `/dev/kvm` permission error (Linux) | The user must join the `kvm` group and log in again: `sudo usermod -aG kvm $USER`. Do not change it for them |
 | `Cannot tell which agent this is` | Pass `--owner` and `--pid` |
 
 Limits and rules are at the top of `scripts/leases.py`. The reasons are in `docs/design.md`.

@@ -1,6 +1,7 @@
 """Rules of leases.py with a fake PC. Threads stand for agents, and one real second is a minute."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -94,11 +95,11 @@ class FakeMachine:
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.pc, self.folder = FakeMachine(), tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(self.folder.cleanup)
-        protected = Path(self.folder.name) / "protected.json"
+        self.pc, self.folder = FakeMachine(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        protected = Path(self.folder) / "protected.json"
         protected.write_text(json.dumps({"signed_in": "Play Games"}))
-        self.leases = Leases(self.pc, self.folder.name, protected)
+        self.leases = Leases(self.pc, self.folder, protected)
         # Each 'reserve' is a process that ends when the call returns.
         local, reserve = threading.local(), self.leases.reserve
         self.leases.me = lambda: (getattr(local, "pid", 4), self.pc.live.get(getattr(local, "pid", 4), 1.0))
@@ -376,7 +377,7 @@ class Case(unittest.TestCase):
         self.assertEqual(found, [("swiftshader_indirect", None), ("host", "Vulkan"), ("swiftshader_indirect", "X,-GLDMA,-GLDMA2")])
 
     def test_avd_with_a_read_only_file_is_deleted_completely(self):
-        machine, home = Machine.__new__(Machine), Path(self.folder.name)
+        machine, home = Machine.__new__(Machine), Path(self.folder)
         machine.avd_home, folder = home, home / "x.avd"
         (folder / "data").mkdir(parents=True)
         for file in (folder / "config.ini", home / "x.ini", folder / "data" / "pstore.bin"): file.write_text("")

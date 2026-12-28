@@ -71,9 +71,10 @@ class System(unittest.TestCase):
     @unittest.skipUnless(POSIX, "macOS and Linux")
     def test_port_is_free_again_right_after_use(self):
         with socket.socket() as server, socket.socket() as client:
-            server.bind(("127.0.0.1", 0))
+            port = 5698  # below the range that systems give out by themselves, since port_free also checks the next one
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as the emulator does; Linux needs it on both sides
+            server.bind(("127.0.0.1", port))
             server.listen()
-            port = server.getsockname()[1]
             client.connect(("127.0.0.1", port))
             server.accept()[0].close()  # this side closes first, so its port lingers
             client.recv(1)
