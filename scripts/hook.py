@@ -9,12 +9,12 @@ import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EMU = f'python "{HERE / "emu.py"}"'
+EMU = f'{"python" if sys.platform == "win32" else "python3"} "{HERE / "emu.py"}"'
 HINT = f"Reserve your own emulator first: {EMU} reserve   (options: --play, --api N, --tablet; see the local-android-emulators skill)."
 QUICK = re.compile(r"adb|emulator|flutter|gradle|avdmanager|qemu|-avd", re.I)
 WRAPPERS = {"timeout", "nohup", "env", "time", "exec", "command", "sudo", "start", "start-process", "winpty", "then", "do", "else",
-            "if", "while", "until", "!", "&", "{", "(", "xargs", "setsid", "try", "return", "stdbuf", "nice"}
-RUNNERS = {"bash", "sh", "pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression", "wsl"}
+            "if", "while", "until", "!", "&", "{", "(", "xargs", "setsid", "try", "return", "stdbuf", "nice", "gtimeout", "caffeinate", "arch", "ionice", "taskset"}
+RUNNERS = {"bash", "sh", "zsh", "dash", "fish", "sg", "pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression", "wsl"}
 ADB_NO_DEVICE = {"devices", "version", "help", "start-server", "connect", "disconnect", "mdns", "pair", "keygen", "host-features",
                  "track-devices", "--version", "--help", "server-status"}
 ADB_VALUE = {"-s", "-H", "-P", "-L", "-t"}
@@ -24,10 +24,15 @@ GRADLE_DEVICE = re.compile(r"^(:?[\w.-]+:)*:?(connected[A-Z]\w*|(un)?install(?!D
 KILLERS = {"taskkill", "stop-process", "kill", "pkill", "killall", "spps"}
 
 
+def without_documents(text):
+    """Leave out text that is only data: heredocs and PowerShell here-strings."""
+    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2(?=\n|$)", r"\3", text, flags=re.S)
+    return re.sub(r"@(['\"])\r?\n.*?\n\1@", "''", text, flags=re.S)
+
+
 def tokens(text):
     """Split shell text into commands, each a list of words. Good enough for bash and PowerShell."""
-    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2(?=\n|$)", r"\3", text, flags=re.S)  # heredocs
-    text = re.sub(r"@(['\"])\r?\n.*?\n\1@", "''", text, flags=re.S)  # PowerShell here-strings
+    text = without_documents(text)
     text = re.sub(r"\\\r?\n|`\r?\n", " ", text)
     commands, words, word, quote, i, inner = [], [], None, None, 0, []
 
@@ -204,7 +209,9 @@ class Check:
                 target = " ".join(rest).lower()
                 if re.search(r"\b(qemu|emulator|adb)", target) or self.pids(rest):
                     self.refuse(f"This would stop emulators that other agents may use. To close your own: {EMU} release.")
-        if re.search(r"(get-process|gps|pgrep|get-ciminstance)[^;\n]*(qemu|emulator)[^;\n]*\|[^;\n]*(stop-process|spps|kill|terminate)", text, re.I):
+        text = without_documents(text)
+        if (re.search(r"(get-process|gps|pgrep|pidof|\bps\b|get-ciminstance)[^;\n]*(qemu|emulator)[^;\n]*\|[^;\n]*(stop-process|spps|kill|terminate)", text, re.I)
+                or re.search(r"\bkill\b[^;\n]*(\$\(|`)\s*(pgrep|pidof|ps)\b[^)`\n]*(qemu|emulator)", text)):
             self.refuse(f"This would stop emulators that other agents may use. To close your own: {EMU} release.")
 
     def pids(self, words):

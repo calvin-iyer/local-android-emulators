@@ -2,18 +2,17 @@
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from leases import OFFER_COLAB_AFTER, RESERVE_LIMIT, Leases, Owner, Refused
-from machine import NEW_GROUP, NO_WINDOW, Machine
+from machine import Machine, system
 
 HERE = Path(__file__).resolve().parent
 STATE = Path.home() / ".android" / "agent-emulators"
-ME = f'python "{HERE / "emu.py"}"'
+ME = f'{"python" if sys.platform == "win32" else "python3"} "{HERE / "emu.py"}"'
 
 
 def open_leases():
@@ -33,7 +32,7 @@ def find_owner(machine, session=None, name=None, pid=None):
         processes, at = machine.processes(), os.getpid()
         for _ in range(12):
             at, _name = processes.get(at, (0, ""))
-            if processes.get(at, (0, ""))[1] == "claude.exe":
+            if processes.get(at, (0, ""))[1] in ("claude", "claude.exe"):
                 pid = at
                 break
     started = machine.started(pid) if pid else None
@@ -53,8 +52,9 @@ def show_ready(leases, lease):
     elif not avd["clean"]:
         print("  Note: this AVD was never cleaned, so apps from earlier work may be on it.")
     print(f"  adb:         adb -s {lease['serial']} ...")
-    print(f"  bash:        export ANDROID_SERIAL={lease['serial']}")
-    print(f"  PowerShell:  $env:ANDROID_SERIAL = '{lease['serial']}'")
+    print(f"  shell:       export ANDROID_SERIAL={lease['serial']}")
+    if sys.platform == "win32":
+        print(f"  PowerShell:  $env:ANDROID_SERIAL = '{lease['serial']}'")
     print(f"  mobile-mcp:  device \"{lease['name']}\"")
     print(f"  When done:   {ME} release" + (f" --label {lease['label']}" if lease["label"] else ""))
 
@@ -90,7 +90,7 @@ def show_catalog(leases):
 
 def background(*args):
     subprocess.Popen([sys.executable, str(HERE / "emu.py"), *args], cwd=STATE, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW | NEW_GROUP)
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **system.DETACHED)
 
 
 def game(leases, what):
@@ -109,20 +109,6 @@ def game(leases, what):
         return
     print(text, flush=True)
     leases.machine.notify(text)
-
-
-def shortcuts():
-    """Put 'Game mode on' and 'Game mode off' on the desktop."""
-    script = """
-$shell = New-Object -ComObject WScript.Shell
-foreach ($mode in 'on', 'off') {
-  $s = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "Game mode $mode.lnk"))
-  $s.TargetPath = $env:EMU_PYTHON; $s.Arguments = "`"$env:EMU_SCRIPT`" game $mode"
-  $s.IconLocation = "$env:SystemRoot\\System32\\shell32.dll," + $(if ($mode -eq 'on') { 137 } else { 131 })
-  $s.Description = "Android emulators: game mode $mode"; $s.Save(); $s.FullName
-}"""
-    env = {**os.environ, "EMU_PYTHON": shutil.which("pythonw") or sys.executable, "EMU_SCRIPT": str(HERE / "emu.py")}
-    print(subprocess.run(["powershell.exe", "-NoProfile", "-Command", script], env=env, capture_output=True, text=True).stdout.strip())
 
 
 def main():
@@ -214,7 +200,7 @@ def main():
     elif args.action == "game":
         game(leases, args.mode)
     elif args.action == "shortcuts":
-        shortcuts()
+        print("\n".join(leases.machine.shortcuts(HERE / "emu.py")).strip())
     elif args.action == "_close":
         if leases.game_close(args.token):
             leases.machine.notify("All emulators are closed. The PC is free.")

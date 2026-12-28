@@ -1,45 +1,22 @@
-"""Everything that touches Windows, adb and the Android SDK. Tests replace Machine with a fake one."""
-import ctypes
+"""Everything that touches the computer, adb and the Android SDK. Tests replace Machine with a fake one."""
 import os
 import re
 import shutil
 import socket
 import stat
 import subprocess
+import sys
 import time
-from ctypes import wintypes
 from pathlib import Path
 
-SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-           or Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk")
+if sys.platform == "win32":
+    import system_windows as system
+else:
+    import system_posix as system
+
+SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or system.SDK)
 AVD_HOME = Path(os.environ.get("ANDROID_AVD_HOME") or Path.home() / ".android" / "avd")
-NO_WINDOW = 0x08000000
-NEW_GROUP = 0x00000200
 SERVICES = {"google_apis_playstore": "play", "google_apis": "google"}
-
-kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-kernel.OpenProcess.restype = wintypes.HANDLE
-kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
-kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-
-
-class MemoryStatus(ctypes.Structure):
-    _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD)] + [
-        (name, ctypes.c_ulonglong) for name in ("total", "free", "total_commit", "free_commit", "a", "b", "c")]
-
-
-class ProcessEntry(ctypes.Structure):
-    _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
-                ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
-                ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
-                ("name", wintypes.WCHAR * 260)]
-
-
-kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
 
 
 def ini(path):
@@ -66,50 +43,27 @@ class Machine:
         time.sleep(seconds)
 
     def memory(self):
-        """Free RAM and free reservable memory (RAM plus page file), in GB."""
-        status = MemoryStatus()
-        status.length = ctypes.sizeof(status)
-        kernel.GlobalMemoryStatusEx(ctypes.byref(status))
-        return status.free / 2**30, status.free_commit / 2**30
+        """Free RAM and free reservable memory, in GB."""
+        return tuple(n / 2**30 for n in system.memory())
 
     def total_memory(self):
-        status = MemoryStatus()
-        status.length = ctypes.sizeof(status)
-        kernel.GlobalMemoryStatusEx(ctypes.byref(status))
-        return status.total / 2**30
+        return system.total_memory() / 2**30
 
     def started(self, pid):
         """When this process started, or None if it is not running. Tells a process from a later one with the same id."""
-        handle = kernel.OpenProcess(0x1000, False, pid or 0)
-        if not handle:
-            return None
-        try:
-            code, times = wintypes.DWORD(), [wintypes.FILETIME() for _ in range(4)]
-            kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-            if code.value != 259 or not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
-                return None
-            return ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
-        finally:
-            kernel.CloseHandle(handle)
+        return system.started(pid)
 
     def processes(self):
-        snapshot, found = kernel.CreateToolhelp32Snapshot(2, 0), {}
-        entry = ProcessEntry()
-        entry.size = ctypes.sizeof(entry)
-        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-        while more:
-            found[entry.pid] = (entry.parent, entry.name.lower())
-            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-        kernel.CloseHandle(snapshot)
-        return found
+        """Running processes: id -> (parent's id, program name in lower case)."""
+        return system.processes()
 
     def adb(self, *args, serial=None, timeout=15):
         """Output of an adb command on this computer's own server, or '' if it failed."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("ANDROID_ADB_SERVER") and k != "ANDROID_SERIAL"}
-        command = [str(SDK / "platform-tools" / "adb.exe"), *(["-s", serial] if serial else []), *args]
+        command = [str(SDK / "platform-tools" / system.ADB), *(["-s", serial] if serial else []), *args]
         try:
             return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, env=env, creationflags=NO_WINDOW).stdout.strip()
+                                  timeout=timeout, env=env, **system.QUIET).stdout.strip()
         except (subprocess.TimeoutExpired, OSError):
             return ""
 
@@ -130,6 +84,8 @@ class Machine:
     def port_free(self, port):
         for p in (port, port + 1):
             with socket.socket() as s:
+                if system.REUSE_PORT:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 try:
                     s.bind(("127.0.0.1", p))
                 except OSError:
@@ -140,12 +96,12 @@ class Machine:
         """Start an emulator that outlives this process. Returns its process id."""
         tmp = self.tmp / name
         tmp.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, "TEMP": str(tmp), "TMP": str(tmp), "ANDROID_AVD_HOME": str(self.avd_home)}
-        command = [str(SDK / "emulator" / "emulator.exe"), "-avd", name, "-port", str(port), "-no-audio", "-no-boot-anim",
+        env = {**os.environ, **{name: str(tmp) for name in system.TEMP_VARIABLES}, "ANDROID_AVD_HOME": str(self.avd_home)}
+        command = [str(SDK / "emulator" / system.EMULATOR), "-avd", name, "-port", str(port), "-no-audio", "-no-boot-anim",
                    *([] if window else ["-no-window"]), *flags]
         with open(tmp / "emulator.log", "w") as log:
             return subprocess.Popen(command, env=env, cwd=tmp, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                    creationflags=NO_WINDOW | NEW_GROUP).pid
+                                    **system.DETACHED).pid
 
     def log(self, name):
         try:
@@ -154,7 +110,7 @@ class Machine:
             return "(no log)"
 
     def kill(self, pid):
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NO_WINDOW)
+        system.kill(pid)
 
     def add_name(self, name, avd):
         """A second name for an AVD. The device then reports this name, so tools can tell copies apart."""
@@ -169,10 +125,13 @@ class Machine:
         shutil.rmtree(self.tmp / name, ignore_errors=True)
 
     def images(self):
-        found = []
+        """Installed system images that can run on this computer's processor."""
+        found, usable = [], ("arm64-v8a",) if system.is_arm() else ("x86_64", "x86")
         for file in sorted((SDK / "system-images").glob("*/*/*/source.properties")):
             info = ini(file)
             folder = file.parent
+            if info.get("SystemImage.Abi", folder.name) not in usable:
+                continue
             tags = info.get("SystemImage.TagId", folder.parent.name).split(",")
             services = next((SERVICES[t] for t in tags if t in SERVICES), "none")
             found.append({
@@ -203,9 +162,9 @@ class Machine:
     def create_avd(self, name, image):
         device = "medium_tablet" if image["form"] == "tablet" else "pixel_6"
         env = {**os.environ, "ANDROID_AVD_HOME": str(self.avd_home)}
-        result = subprocess.run([str(SDK / "cmdline-tools" / "latest" / "bin" / "avdmanager.bat"), "create", "avd", "-n", name,
+        result = subprocess.run([str(SDK / "cmdline-tools" / "latest" / "bin" / system.AVDMANAGER), "create", "avd", "-n", name,
                                  "-k", image["package"], "-d", device], input="no\n", capture_output=True, text=True,
-                                timeout=120, env=env, creationflags=NO_WINDOW)
+                                timeout=120, env=env, **system.QUIET)
         if not (self.avd_home / f"{name}.ini").exists():
             raise OSError(f"avdmanager could not create the AVD:\n{result.stdout[-500:]}{result.stderr[-500:]}")
 
@@ -218,7 +177,10 @@ class Machine:
                 raise error
             os.chmod(path, stat.S_IWRITE)
             remove(path)
-        shutil.rmtree(folder, onexc=writable)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(folder, onexc=writable)
+        else:
+            shutil.rmtree(folder, onerror=lambda remove, path, info: writable(remove, path, info[1]))
         (self.avd_home / f"{avd['name']}.ini").unlink()
 
     def drop_snapshots(self, avd):
@@ -226,16 +188,10 @@ class Machine:
         shutil.rmtree(Path(avd["folder"]) / "snapshots", ignore_errors=True)
 
     def notify(self, text):
-        script = r"""
-$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
-$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1)
-$t = $x.GetElementsByTagName('text')
-$null = $t.Item(0).AppendChild($x.CreateTextNode('Android emulators')); $null = $t.Item(1).AppendChild($x.CreateTextNode($env:EMU_TEXT))
-$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))
-"""
         try:
-            subprocess.run(["powershell.exe", "-NoProfile", "-Command", script], env={**os.environ, "EMU_TEXT": text},
-                           capture_output=True, timeout=20, creationflags=NO_WINDOW)
-        except (subprocess.TimeoutExpired, OSError):
+            system.notify(text)
+        except (subprocess.TimeoutExpired, OSError):  # for example a Linux without notify-send
             pass
+
+    def shortcuts(self, script):
+        return system.shortcuts(script, {"ANDROID_HOME": str(SDK), "ANDROID_AVD_HOME": str(self.avd_home)})

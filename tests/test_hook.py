@@ -52,6 +52,18 @@ Stop-Process -Id 777
 Stop-Process -Name emulator
 Get-Process qemu* | Stop-Process
 pkill -f qemu
+~/Library/Android/sdk/platform-tools/adb -s emulator-5562 shell ls
+"$HOME/Library/Android/sdk/emulator/emulator" -avd Pixel_9 &
+~/Android/Sdk/emulator/emulator @pixel
+zsh -c "adb -s emulator-5562 shell ls"
+sg kvm -c "emulator -avd x"
+caffeinate -i adb -s emulator-5562 shell ls
+kill -9 777
+killall qemu-system-aarch64-headless
+kill $(pgrep -f qemu-system)
+kill -9 `pidof qemu-system-x86_64-headless`
+pgrep qemu | xargs kill
+ps aux | grep qemu | awk '{print $2}' | xargs kill -9
 avdmanager delete avd -n x
 avdmanager create avd -n x -k y
 """.strip().splitlines()
@@ -85,10 +97,16 @@ emulator -version
 avdmanager list avd
 taskkill /F /PID 778
 Stop-Process -Id 12
+kill 12
+kill $(pgrep node)
+ps aux | grep qemu
+pgrep -fl emulator
+~/Library/Android/sdk/emulator/emulator -list-avds
 cat adb.log | grep emulator-5562
 ls C:/Android/Sdk/emulator
 """.strip().splitlines() + ["cat > run.sh <<'EOF'\nadb -s emulator-5562 shell ls\nEOF\necho ok",
-                            "git commit -m @'\nadb install x\n'@", "python - <<'X'\nprint('adb install')\nX"]
+                            "git commit -m @'\nadb install x\n'@", "python - <<'X'\nprint('adb install')\nX",
+                            "cat > t.txt <<'X'\npgrep qemu | xargs kill\nkill $(pgrep qemu)\nX"]
 
 
 def ask(command, mine=(MINE,), tool="Bash", emulators=(777,)):

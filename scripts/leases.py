@@ -21,9 +21,10 @@ WAITER_FORGOTTEN = 10 * 60
 ONLINE_LIMIT = 90  # a hung start uses no CPU and never comes online
 BOOT_LIMIT = 6 * 60
 SETTLE = 60
+SAME_START = 3  # seconds; Linux calculates start times from the clock, so they can shift a little
 GAME_WARNING = 120
 PER_TYPE = 2
-SHELLS = {"bash.exe", "sh.exe", "pwsh.exe", "powershell.exe", "cmd.exe"}
+SHELLS = {"bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd"}
 SOFTWARE_GPU = "swiftshader_indirect"
 OLD_KERNEL = ["-GLDMA", "-GLDMA2"]  # Android 7: without this its kernel panics in goldfish_dma_mmap in most starts
 
@@ -111,11 +112,11 @@ class Leases:
 
     def is_same(self, row, owner):
         # /clear and /resume change the session id but not the process.
-        return row["owner"] == owner.id or (row["pid"] == owner.pid and abs(row["started"] - owner.started) < 1)
+        return row["owner"] == owner.id or (row["pid"] == owner.pid and abs(row["started"] - owner.started) < SAME_START)
 
     def alive(self, pid, started):
         now = self.machine.started(pid)
-        return now is not None and abs(now - (started or 0)) < 1
+        return now is not None and abs(now - (started or 0)) < SAME_START
 
     def mine(self, owner, label=None):
         return [r for r in self.rows("select * from leases order by created")
@@ -132,6 +133,7 @@ class Leases:
     # Emulator processes
 
     def qemus(self, processes):
+        """On Windows the emulator starts qemu as a child process. On macOS and Linux it turns into qemu and keeps its id."""
         return {pid: parent for pid, (parent, name) in processes.items() if name.startswith("qemu-system")}
 
     def running(self, lease, processes):
@@ -141,7 +143,7 @@ class Leases:
         """Emulators started without this tool: how many, and which AVDs they use."""
         leases = self.rows("select * from leases") if leases is None else leases
         ours = {lease["emulator"] for lease in leases}
-        count = sum(parent not in ours for parent in self.qemus(self.machine.processes()).values())
+        count = sum(not {pid, parent} & ours for pid, parent in self.qemus(self.machine.processes()).items())
         if not count:
             return 0, {}
         ports = {f"emulator-{lease['port']}" for lease in leases}
@@ -150,7 +152,7 @@ class Leases:
     def is_busy(self, lease, processes):
         """Whether the owner still runs a command that it started after it got this emulator, such as a long test."""
         for pid, (parent, name) in processes.items():
-            if name not in SHELLS or (self.machine.started(pid) or 0) < lease["created"]:
+            if name.removesuffix(".exe") not in SHELLS or (self.machine.started(pid) or 0) < lease["created"]:
                 continue
             seen = set()
             while parent and parent not in seen:

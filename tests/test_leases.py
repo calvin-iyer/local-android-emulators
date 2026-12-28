@@ -213,6 +213,20 @@ class Case(unittest.TestCase):
         self.assertEqual(self.leases.mine(a)[0]["state"], "booting")
         self.waits(b, "not enough memory")
 
+    def test_emulator_that_turns_into_qemu(self):
+        """macOS and Linux: the emulator's own process becomes qemu, so there is no child."""
+        def launch(name, port, flags, window=False):
+            pid = self.pc.process(1, "qemu-system-aarch64-headless")
+            self.pc.devices[f"emulator-{port}"] = [name, self.pc.now(), pid]
+            return pid
+        self.pc.launch = launch
+        a = self.agent("a"); lease = self.ready(a)
+        self.assertEqual(self.leases.outsiders(), (0, {}))
+        self.pc.process(1, "qemu-system-aarch64-headless")
+        self.assertEqual(self.leases.outsiders()[0], 1)
+        self.leases.release(a)
+        self.assertIsNone(self.pc.started(lease["emulator"]))
+
     def test_outside_emulators_count(self):
         rules.MAX_EMULATORS = 1
         self.addCleanup(setattr, rules, "MAX_EMULATORS", 4)
