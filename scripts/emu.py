@@ -122,7 +122,7 @@ def main():
     p.add_argument("--play", action="store_true", help="needs the Play Store")
     p.add_argument("--root", action="store_true", help="needs 'adb root'")
     p.add_argument("--tablet", action="store_true")
-    p.add_argument("--gpu", choices=["host"], help="draw with the PC's graphics card instead of in software")
+    p.add_argument("--gpu", choices=["host", "software"], help="draw with the graphics card (default if there is one) or in software")
     p.add_argument("--feature", action="append", metavar="NAME", help="emulator feature to switch on, such as Vulkan; --feature=-NAME switches it off")
     p.add_argument("--keep", metavar="AVD", help="a protected AVD with its data, such as one that is signed in")
     p.add_argument("--label", default="", help="a name for a second emulator")
@@ -144,7 +144,12 @@ def main():
     commands.add_parser("shortcuts", help="put the game mode shortcuts on the desktop")
     p = commands.add_parser("_close")
     p.add_argument("--token")
+    p = commands.add_parser("_watch")
+    p.add_argument("name")
+    p.add_argument("pid", type=int)
     args = parser.parse_args()
+    if args.action == "_watch":
+        return Machine().record_exit(args.name, args.pid)
     leases = open_leases()
 
     def owner():
@@ -155,6 +160,7 @@ def main():
 
     if args.action in ("reserve", "prepare"):
         me = owner()
+        leases.purge()
         news = leases.events(me)
         if not getattr(args, "json", False):
             for text in news:
@@ -180,10 +186,16 @@ def main():
             show_ready(leases, details)
         return 3 if state == "waiting" else 0
     if args.action == "release":
-        closed = leases.release(owner(), args.label)
+        me = owner()
+        closed = leases.release(me, args.label)
+        for text in leases.events(me):
+            print(text)
         print(f"Released: {', '.join(closed)}" if closed else "You had no emulator. If you were waiting, you left the queue.")
     elif args.action == "status":
         print(json.dumps(leases.status())) if args.json else show_status(leases)
+        me = None if args.json else find_owner(leases.machine, name=args.owner, pid=args.pid)
+        for text in leases.events(me) if me else ():
+            print(text)
     elif args.action == "catalog":
         print(json.dumps(leases.catalog())) if args.json else show_catalog(leases)
     elif args.action == "cleanup":

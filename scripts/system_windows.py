@@ -22,6 +22,7 @@ kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
 kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
 kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
 
@@ -56,6 +57,19 @@ def memory():
 
 def total_memory():
     return memory_status().total
+
+
+def wait_for_end(pid):
+    """Wait until a process ends. Returns its exit code, or None if it cannot be told."""
+    handle = kernel.OpenProcess(0x00101000, False, pid)
+    if not handle:
+        return None
+    try:
+        code = wintypes.DWORD()
+        kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+        return code.value if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) else None
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def process_times(pid):
@@ -96,6 +110,10 @@ def processes():
 
 def kill(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, **QUIET)
+
+
+def has_gpu():
+    return True  # if it cannot be used, the second try draws in software
 
 
 def is_arm():

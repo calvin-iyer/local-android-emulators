@@ -139,6 +139,13 @@ def kill(pid):
         pass
 
 
+def has_gpu():
+    """Whether there is a graphics card that this user may use. A Mac that is a virtual machine has none."""
+    if MAC:
+        return output("sysctl", "-n", "kern.hv_vmm_present").strip() != "1"
+    return any(os.access(card, os.R_OK | os.W_OK) for card in Path("/dev/dri").glob("renderD*"))
+
+
 def is_arm():
     if MAC:  # Python itself may run translated, and then says x86_64
         return output("sysctl", "-n", "hw.optional.arm64").strip() == "1"

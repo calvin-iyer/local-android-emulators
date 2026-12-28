@@ -23,13 +23,13 @@ ONLINE_LIMIT = 90  # after this long, a start that is not online and uses almost
 HUNG_CPU = 0.2  # of one core
 CPU_SAMPLE = 15
 QUIET_BOOT = 6 * 60  # the same for one that is online but has not finished
-BOOT_LIMIT = 15 * 60  # a slow computer needed 10 minutes
+BOOT_LIMIT = 30 * 60  # a slow computer needed over 15 minutes
 SETTLE = 60
 SAME_START = 3  # seconds; Linux calculates start times from the clock, so they can shift a little
 GAME_WARNING = 120
 PER_TYPE = 2
 SHELLS = {"bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd"}
-SOFTWARE_GPU = "swiftshader_indirect"
+SOFTWARE_GPU = "swiftshader_indirect"  # only a fallback: a Flutter test crashed the emulator with each software mode
 OLD_KERNEL = ["-GLDMA", "-GLDMA2"]  # Android 7: without this its kernel panics in goldfish_dma_mmap in most starts
 
 SCHEMA = """
@@ -185,8 +185,8 @@ class Leases:
                 doomed.append((lease, None))
             elif lease["state"] == "starting" and not worker and now - lease["created"] > ONLINE_LIMIT:
                 doomed.append((lease, "its start was interrupted"))
-            elif lease["emulator"] and not self.running(lease, processes) and not worker:
-                doomed.append((lease, "the emulator closed by itself or was closed outside this tool"))
+            elif lease["emulator"] and not self.running(lease, processes) and (lease["state"] == "ready" or not worker):
+                doomed.append((lease, "the emulator closed by itself or was closed outside this tool." + self.machine.keep_evidence(lease["name"])))
             elif not worker and now - lease["used"] > IDLE and not self.is_busy(lease, processes):
                 doomed.append((lease, f"it was not used for {IDLE // 60} minutes"))
         for lease, reason in doomed:
@@ -210,7 +210,7 @@ class Leases:
             db.execute("update leases set state='closing', worker=?, worker_started=? where name=?", (*self.me(), row["name"]))
             if reason:
                 db.execute("insert into events values(?,?,?,?,?,?)", (row["owner"], row["pid"], row["started"], row["label"],
-                           f"Your emulator {row['name']} was closed: {reason}.", now))
+                           f"Your emulator {row['name']} was closed: {reason.rstrip('.')}.", now))
             if requeue and row["kind"] != "prepare":
                 db.execute("insert into waiting(owner,pid,started,project,label,need,created,seen,first) values(?,?,?,?,?,?,?,?,1)",
                            (row["owner"], row["pid"], row["started"], row["project"], row["label"], row["need"], row["created"], 0))
@@ -244,6 +244,7 @@ class Leases:
         return True
 
     def release(self, owner, label=None):
+        self.purge()  # so that the log of an emulator that crashed is kept, and its agent is told
         with self.change() as db:
             for row in db.execute("select * from waiting").fetchall():
                 if self.is_same(row, owner) and label in (None, row["label"]):
@@ -416,7 +417,8 @@ class Leases:
         if not avd:
             return None, {**details, "reason": reason}
         taken = {lease["port"] for lease in db.execute("select port from leases")}
-        port = next((p for p in PORTS if p not in taken and self.machine.port_free(p)), None)
+        last = int(self.setting(db, "last_port") or 0)  # go round, so that a script with an old serial does not reach a new owner
+        port = next((p for p in sorted(PORTS, key=lambda p: (p <= last, p)) if p not in taken and self.machine.port_free(p)), None)
         if not port:
             return None, {**details, "reason": "no free port"}
         kind = "keep" if need.get("keep") else "prepare" if need.get("prepare") else "copy"
@@ -426,14 +428,16 @@ class Leases:
                  "project": owner.project, "label": label, "need": json.dumps(need), "state": "starting", "ending": None,
                  "emulator": None, "emulator_started": None, "worker": self.me()[0], "worker_started": self.me()[1],
                  "launched": None, "created": now, "used": now}
+        db.execute("insert or replace into settings values('last_port',?)", (str(port),))
         db.execute(f"insert into leases({','.join(lease)}) values({','.join('?' * len(lease))})", tuple(lease.values()))
         db.execute("delete from waiting where id=?", (me["id"] if me else db.execute("select max(id) from waiting").fetchone()[0],))
         return lease, None
 
-    def launch(self, lease, window):
+    def launch(self, lease, window, retry=False):
         need = json.loads(lease["need"])
         features = list(need.get("features", []))
-        flags = ["-gpu", need.get("gpu", SOFTWARE_GPU), "-no-snapshot", *{"copy": ["-read-only"], "keep": [], "prepare": ["-wipe-data"]}[lease["kind"]]]
+        gpu = need.get("gpu") or ("software" if retry or not self.machine.has_gpu() else "host")
+        flags = ["-gpu", {"software": SOFTWARE_GPU}.get(gpu, gpu), "-no-snapshot", *{"copy": ["-read-only"], "keep": [], "prepare": ["-wipe-data"]}[lease["kind"]]]
         if number(next(a["api"] for a in self.machine.avds() if a["name"] == lease["avd"])) < number("26"):
             features += OLD_KERNEL
         if features:
@@ -489,7 +493,7 @@ class Leases:
                     raise Refused(f"The emulator did not start in 2 tries. The end of its log:\n{log}")
                 self.close({**lease, "kind": "copy"})
                 sample = None
-                self.launch(lease, window)
+                self.launch(lease, window, retry=True)
             elif hung or now - lease["launched"] > BOOT_LIMIT:
                 self.end(lease)
                 raise Refused(f"Android did not finish starting in {(now - lease['launched']) / 60:.0f} minutes.")

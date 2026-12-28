@@ -42,6 +42,8 @@ class FakeMachine:
     def sleep(self, seconds): time.sleep(seconds / SPEED)
     def memory(self): return self.free
     def total_memory(self): return self.total
+    gpu = True
+    def has_gpu(self): return self.gpu
     def started(self, pid): return self.live.get(pid)
     def cpu(self, pid):
         with self.lock: return sum(self.now() for d in self.devices.values() if d[2] == pid and d[1] <= self.now())  # a hung one uses none
@@ -52,6 +54,7 @@ class FakeMachine:
     def avds(self): return list(self.list)
     def add_name(self, name, avd): pass
     def forget(self, name): pass
+    def keep_evidence(self, name): return " Its exit code was 0x5. Its log: x.log"
     def log(self, name): return "log"
     def drop_snapshots(self, avd): self.wiped.append(avd["name"])
     def delete_avd(self, avd): self.deleted.append(avd["name"]); self.list.remove(avd)
@@ -145,6 +148,8 @@ class Case(unittest.TestCase):
             with lock:
                 self.assertNotIn(lease["serial"], held)
                 held.add(lease["serial"]); seen.append(lease["name"])
+            end = time.monotonic() + 30
+            while self.pc.most < 4 and time.monotonic() < end: time.sleep(0.01)  # on a slow computer the first ends before the fourth starts
             self.pc.sleep(10)
             with lock: held.discard(lease["serial"])
             self.leases.release(owner)
@@ -161,7 +166,10 @@ class Case(unittest.TestCase):
             self.ready(owner, limit=6000); order.append(owner.id); self.leases.release(owner)
         threads = []
         for n in "abc":
-            threads.append(threading.Thread(target=work, args=(self.agent(n),))); threads[-1].start(); self.pc.sleep(8)
+            threads.append(threading.Thread(target=work, args=(self.agent(n),))); threads[-1].start()
+            end = time.monotonic() + 30
+            while n not in [w["owner"] for w in self.leases.rows("select owner from waiting")] and time.monotonic() < end: time.sleep(0.01)
+            self.pc.sleep(8)
         self.leases.release(first)
         [t.join() for t in threads]
         self.assertEqual(order, ["a", "b", "c"])
@@ -315,9 +323,24 @@ class Case(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "2 tries"): self.leases.reserve(self.agent("b"), {}, limit=600)
         self.assertEqual(len(self.leases.rows("select * from leases")), 1)
 
+    def test_serial_is_not_given_out_again_soon(self):
+        a, seen = self.agent("a"), []
+        for _ in range(14):
+            seen.append(self.ready(a)["serial"]); self.leases.release(a)
+        self.assertEqual(len(set(seen[:13])), 13); self.assertEqual(seen[13], seen[0])
+
     def test_emulator_that_closed_is_reported(self):
         a = self.agent("a"); lease = self.ready(a); self.pc.kill(lease["emulator"]); self.leases.purge()
-        self.assertIn("closed by itself", self.leases.events(a)[0]); self.assertEqual(self.leases.mine(a), [])
+        self.assertRegex(self.leases.events(a)[0], r"closed by itself.*tool\. Its exit code was 0x5\. Its log: x\.log\.$"); self.assertEqual(self.leases.mine(a), [])
+
+    def test_crash_is_reported_when_the_agent_only_releases(self):
+        a = self.agent("a"); lease = self.ready(a); self.pc.kill(lease["emulator"])
+        self.assertEqual(self.leases.release(a), []); self.assertRegex(self.leases.events(a)[0], "closed by itself")
+
+    def test_crash_is_noticed_while_the_command_that_reserved_still_runs(self):
+        a = self.agent("a"); lease = self.ready(a)
+        with self.leases.change() as db: db.execute("update leases set worker=?, worker_started=?", (a.pid, a.started))
+        self.pc.kill(lease["emulator"]); self.leases.purge(); self.assertRegex(self.leases.events(a)[0], "closed by itself")
 
     def test_new_session_id_in_the_same_process_keeps_the_emulator(self):
         a = self.agent("a"); lease = self.ready(a)
@@ -349,7 +372,7 @@ class Case(unittest.TestCase):
         self.ready(b)
 
     def test_game_mode_switched_off_in_time(self):
-        a = self.agent("a"); self.ready(a); token, _ = self.leases.game_on()
+        a = self.agent("a"); self.ready(a); token, _ = self.leases.game_on(warning=6000)
         closer = threading.Thread(target=self.leases.game_close, args=(token,)); closer.start()
         self.pc.sleep(20); self.leases.game_off(); closer.join()
         self.assertEqual(len(self.leases.mine(a)), 1); self.assertIsNone(self.leases.mine(a)[0]["ending"])
@@ -357,7 +380,9 @@ class Case(unittest.TestCase):
     def test_game_mode_during_a_start(self):
         a, result = self.agent("a"), []
         worker = threading.Thread(target=lambda: result.append(self.leases.reserve(a, {}, limit=200))); worker.start()
-        self.pc.sleep(8); token, _ = self.leases.game_on(warning=0); self.assertTrue(self.leases.game_close(token)); worker.join()
+        end = time.monotonic() + 30
+        while not self.pc.launched and time.monotonic() < end: time.sleep(0.01)
+        token, _ = self.leases.game_on(warning=0); self.assertTrue(self.leases.game_close(token)); worker.join()
         self.assertEqual(result[0][0], "waiting"); self.assertEqual(self.pc.devices, {})
 
     def test_cleanup_keeps_lowest_and_latest(self):
@@ -393,7 +418,14 @@ class Case(unittest.TestCase):
         self.pc.list.append(avd("older_google", "23"))
         self.ready(self.agent("a")); self.ready(self.agent("b"), gpu="host", features=["Vulkan"]); self.ready(self.agent("c"), api="lowest", features=["X"])
         found = [(f[f.index("-gpu") + 1], f[f.index("-feature") + 1] if "-feature" in f else None) for _, f in self.pc.launched]
-        self.assertEqual(found, [("swiftshader_indirect", None), ("host", "Vulkan"), ("swiftshader_indirect", "X,-GLDMA,-GLDMA2")])
+        self.assertEqual(found, [("host", None), ("host", "Vulkan"), ("host", "X,-GLDMA,-GLDMA2")])
+
+    def test_software_drawing_only_as_a_fallback(self):
+        def drawn(): return [f[f.index("-gpu") + 1] for _, f in self.pc.launched]
+        self.pc.hang = 1; self.ready(self.agent("a")); self.assertEqual(drawn(), ["host", "swiftshader_indirect"])
+        self.pc.hang = 1; self.ready(self.agent("b"), gpu="host"); self.assertEqual(drawn()[2:], ["host", "host"])
+        self.pc.gpu = False; self.ready(self.agent("c")); self.ready(self.agent("d"), gpu="software")
+        self.assertEqual(drawn()[4:], ["swiftshader_indirect"] * 2)
 
     def test_avd_with_a_read_only_file_is_deleted_completely(self):
         machine, home = Machine.__new__(Machine), Path(self.folder)

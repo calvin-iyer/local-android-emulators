@@ -28,6 +28,8 @@ def avd_folder(variables):
 
 
 AVD_HOME = avd_folder(os.environ)
+KEPT_LOGS = 10
+MEANINGS = {"0xc0000005": " (access violation: the emulator crashed)", "0x1": " (it was ended by another program, or it gave up with an error)"}
 SERVICES = {"google_apis_playstore": "play", "google_apis": "google"}
 
 
@@ -73,6 +75,9 @@ class Machine:
         """CPU seconds that this process has used."""
         return system.cpu(pid)
 
+    def has_gpu(self):
+        return system.has_gpu()
+
     def adb(self, *args, serial=None, timeout=15):
         """Output of an adb command on this computer's own server, or '' if it failed."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("ANDROID_ADB_SERVER") and k != "ANDROID_SERIAL"}
@@ -115,15 +120,46 @@ class Machine:
         env = {**os.environ, **{name: str(tmp) for name in system.TEMP_VARIABLES}, "ANDROID_AVD_HOME": str(self.avd_home)}
         command = [str(SDK / "emulator" / system.EMULATOR), "-avd", name, "-port", str(port), "-no-audio", "-no-boot-anim",
                    *([] if window else ["-no-window"]), *flags]
+        (tmp / "exit-code.txt").unlink(missing_ok=True)
         with open(tmp / "emulator.log", "w") as log:
-            return subprocess.Popen(command, env=env, cwd=tmp, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                    **system.DETACHED).pid
+            pid = subprocess.Popen(command, env=env, cwd=tmp, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                   **system.DETACHED).pid
+        if hasattr(system, "wait_for_end"):
+            subprocess.Popen([sys.executable, str(Path(__file__).with_name("emu.py")), "_watch", name, str(pid)], cwd=self.tmp,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **system.DETACHED)
+        return pid
 
     def log(self, name):
         try:
             return (self.tmp / name / "emulator.log").read_text(errors="replace")[-1500:]
         except OSError:
             return "(no log)"
+
+    def record_exit(self, name, pid):
+        """Runs beside an emulator (Windows only) and notes its exit code, which nobody can ask for afterwards."""
+        code = system.wait_for_end(pid)
+        if code is not None and (self.tmp / name).is_dir():
+            (self.tmp / name / "exit-code.txt").write_text(f"{code:#x}")
+
+    def keep_evidence(self, name):
+        """Save the log of an emulator that ended by itself. Returns what is known, for the agent."""
+        source, target = self.tmp / name, self.tmp / "ended-by-itself" / name
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            for _ in range(20):  # the note about the exit code may still be on its way
+                if (source / "exit-code.txt").exists() or not hasattr(system, "wait_for_end"):
+                    break
+                time.sleep(0.1)
+            for file in ("emulator.log", "exit-code.txt"):
+                if (source / file).exists():
+                    shutil.copy(source / file, target / file)
+            for old in sorted(target.parent.iterdir(), key=lambda f: f.stat().st_mtime)[:-KEPT_LOGS]:
+                shutil.rmtree(old, ignore_errors=True)
+            code = target / "exit-code.txt"
+            text = f" Its exit code was {code.read_text()}{MEANINGS.get(code.read_text(), '')}." if code.exists() else ""
+            return f"{text} Its log: {target / 'emulator.log'}"
+        except OSError:
+            return ""
 
     def kill(self, pid):
         system.kill(pid)
@@ -143,6 +179,13 @@ class Machine:
             if not (self.tmp / name).exists():
                 break
             time.sleep(0.1)
+        self.sweep()
+
+    def sweep(self):
+        """Remove folders of copies that are gone. The netsimd of an emulator that crashed writes a last report after 'forget'."""
+        for folder in self.tmp.glob("lease-*"):
+            if not (self.avd_home / f"{folder.name}.ini").exists() and time.time() - folder.stat().st_mtime > 60:
+                shutil.rmtree(folder, ignore_errors=True)
 
     def images(self):
         """Installed system images that can run on this computer's processor."""

@@ -1,6 +1,6 @@
 {
   "name": "local-android-emulators",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Share local Android emulators between coding agents on Windows, macOS and Linux: reservations, a queue, an AVD catalog and a game mode.",
   "author": { "name": "calvin-iyer", "url": "https://github.com/calvin-iyer" },
   "homepage": "https://github.com/calvin-iyer/local-android-emulators",

@@ -72,7 +72,7 @@ python scripts/emu.py release --owner my-agent --pid 1234
 
 | Command | Does |
 |---|---|
-| `reserve` | Waits for a place, starts an emulator and prints its serial. Options: `--play`, `--api`, `--root`, `--tablet`, `--window`, `--keep`, `--gpu host`, `--feature` |
+| `reserve` | Waits for a place, starts an emulator and prints its serial. Options: `--play`, `--api`, `--root`, `--tablet`, `--window`, `--keep`, `--gpu software`, `--feature` |
 | `release` | Closes your emulator |
 | `status`, `catalog` | What runs, who waits, and which AVDs and images exist |
 | `cleanup` | Lists AVDs above the limit; `--delete NAME` deletes them for good |
@@ -94,7 +94,8 @@ python scripts/emu.py release --owner my-agent --pid 1234
 ## What it leaves on your computer
 
 - Reservations and settings in `.android/agent-emulators` in your home folder
-- Data of running copies in `agent-emulators-tmp`, next to your AVD folder. It is removed when an emulator closes
+- Data of running copies in `agent-emulators-tmp`, next to your AVD folder. It is removed when an emulator closes, except the
+  logs of the last 10 emulators that ended by themselves
 - AVDs it created, named `agents_...`
 
 It sends nothing to its author, has no analytics and makes no network requests of its own.

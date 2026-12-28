@@ -21,7 +21,7 @@ All commands: `python "${CLAUDE_SKILL_DIR}/scripts/emu.py" <action>`, with `pyth
    | `adb root` | `--root` (not with `--play`) |
    | Tablet | `--tablet` |
    | A signed-in Google account | `--keep AVD`, one that `catalog` shows as protected (see below) |
-   | Vulkan, or graphics from the PC's graphics card | `--gpu host --feature Vulkan` |
+   | Vulkan (other graphics use the graphics card already) | `--gpu host --feature Vulkan` |
    | Another emulator feature | `--feature NAME`, or `--feature=-NAME` to switch it off |
    | See the window | `--window` |
 
@@ -72,6 +72,7 @@ apps that are not yours. Use it only when the test needs the account.
 | `was closed: ...` | Reserve again. The text says why |
 | `did not start in 2 tries` | The AVD's data may be damaged. Tell the user; `prepare` repairs it by wiping it |
 | `Another emulator instance is running` | Something outside this tool holds that AVD. `status` lists it. Tell the user |
+| `was closed: the emulator closed by itself` | The message gives the exit code (Windows) and the path of the saved log. `0xc0000005` means that the emulator crashed. Drawing in software does that with some Flutter apps, so do not use `--gpu software` for them |
 | The emulator disappears when an app uses Vulkan | Emulator 36.6 crashes with Vulkan on Android 17, and 37.3 does not. Tell the user to update the emulator, or use `--api 34` |
 | `/dev/kvm` permission error (Linux) | The user must join the `kvm` group and log in again: `sudo usermod -aG kvm $USER`. Do not change it for them |
 | `Cannot tell which agent this is` | Pass `--owner` and `--pid` |
