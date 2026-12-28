@@ -22,7 +22,8 @@ WAITER_FORGOTTEN = 10 * 60
 ONLINE_LIMIT = 90  # after this long, a start that is not online and uses almost no CPU is hung
 HUNG_CPU = 0.2  # of one core
 CPU_SAMPLE = 15
-BOOT_LIMIT = 6 * 60
+QUIET_BOOT = 6 * 60  # the same for one that is online but has not finished
+BOOT_LIMIT = 15 * 60  # a slow computer needed 10 minutes
 SETTLE = 60
 SAME_START = 3  # seconds; Linux calculates start times from the clock, so they can shift a little
 GAME_WARNING = 120
@@ -475,12 +476,12 @@ class Leases:
                 self.set_state(lease, "ready")
                 continue
             hung = False
-            if state == "starting" and now - lease["launched"] > ONLINE_LIMIT - CPU_SAMPLE:
+            if now - lease["launched"] > (ONLINE_LIMIT if state == "starting" else QUIET_BOOT) - CPU_SAMPLE:
                 sample = sample or (now, self.cpu(lease))
                 if now - sample[0] >= CPU_SAMPLE:
                     used = self.cpu(lease)
                     hung, sample = (used - sample[1]) / (now - sample[0]) < HUNG_CPU, (now, used)
-            if dead or hung:
+            if dead or (hung and state == "starting"):
                 tries += 1
                 if tries > 1:
                     log = self.machine.log(lease["name"])
@@ -489,9 +490,9 @@ class Leases:
                 self.close({**lease, "kind": "copy"})
                 sample = None
                 self.launch(lease, window)
-            elif now - lease["launched"] > BOOT_LIMIT:
+            elif hung or now - lease["launched"] > BOOT_LIMIT:
                 self.end(lease)
-                raise Refused(f"Android did not finish starting in {BOOT_LIMIT // 60} minutes.")
+                raise Refused(f"Android did not finish starting in {(now - lease['launched']) / 60:.0f} minutes.")
             if now >= deadline:
                 return None
             self.machine.sleep(1)

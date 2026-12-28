@@ -1,5 +1,5 @@
 """Runs real emulators through the whole life of a reservation. For a test machine only: it switches game mode on and
-closes every emulator. Needs the Android SDK, a system image and hardware acceleration. Takes about 10 minutes."""
+closes every emulator. Needs the Android SDK, a system image and hardware acceleration. Takes about 10 minutes on Linux."""
 import json
 import os
 import subprocess
@@ -51,14 +51,6 @@ print({pid: p for pid, p in pc.processes().items() if "qemu" in p[1] or "emulato
 assert len(qemus()) == 1 and json.loads(emu("status", "--json"))["outside_count"] == 0, "its own emulator counts as an outsider"
 assert pc.adb("shell", "getprop", "sys.boot_completed", serial=one["serial"]) == "1"
 assert pc.avd_of(one["serial"]) == one["name"]
-two = reserve("--label", "two")
-assert len(qemus()) == 2 and one["serial"] != two["serial"]
-pc.adb("shell", "touch", "/data/local/tmp/only-in-one", serial=one["serial"])
-assert "only-in-one" in pc.adb("shell", "ls", "/data/local/tmp", serial=one["serial"])
-assert "only-in-one" not in pc.adb("shell", "ls", "/data/local/tmp", serial=two["serial"])
-print("Data next to the AVDs:", {f.name: sum(x.stat().st_size for x in f.rglob("*") if x.is_file()) >> 20 for f in pc.tmp.iterdir()}, "MB")
-assert any(f.name.endswith(".qcow2") or f.stat().st_size > 2**20 for f in (pc.tmp / one["name"]).rglob("*") if f.is_file())
-
 command = f"adb -s {one['serial']} shell ls"
 assert not hook(command)
 stranger = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
@@ -66,13 +58,23 @@ assert hook(command, "other", stranger.pid)
 assert hook(f"kill {qemus()[0]}") and hook("pkill -f qemu")
 stranger.kill()
 
-emu("release", "--label", "two")
-left = [str(f) for f in (pc.tmp / two["name"]).rglob("*")]
-sockets = subprocess.run("(ss -tanp || netstat -anp tcp) 2>/dev/null | grep -E '556[0-9]'", shell=True, capture_output=True, text=True).stdout
-print("Left behind:", left, "\nSockets:\n" + sockets, "\nProcesses:", {pid: p for pid, p in pc.processes().items() if p[0] == 1}, flush=True)
-assert len(qemus()) == 1
-assert not (pc.tmp / two["name"]).exists()
-assert pc.port_free(two["port"])
+SLOW = sys.platform == "darwin"  # GitHub's Mac has memory for one emulator, and needs 10 minutes per start
+if not SLOW:
+    two = reserve("--label", "two")
+    assert len(qemus()) == 2 and one["serial"] != two["serial"]
+    pc.adb("shell", "touch", "/data/local/tmp/only-in-one", serial=one["serial"])
+    assert "only-in-one" in pc.adb("shell", "ls", "/data/local/tmp", serial=one["serial"])
+    assert "only-in-one" not in pc.adb("shell", "ls", "/data/local/tmp", serial=two["serial"])
+    print("Data next to the AVDs:", {f.name: sum(x.stat().st_size for x in f.rglob("*") if x.is_file()) >> 20 for f in pc.tmp.iterdir()}, "MB")
+    assert any(f.name.endswith(".qcow2") or f.stat().st_size > 2**20 for f in (pc.tmp / one["name"]).rglob("*") if f.is_file())
+
+    emu("release", "--label", "two")
+    left = [str(f) for f in (pc.tmp / two["name"]).rglob("*")]
+    sockets = subprocess.run("(ss -tanp || netstat -anp tcp) 2>/dev/null | grep -E '556[0-9]'", shell=True, capture_output=True, text=True).stdout
+    print("Left behind:", left, "\nSockets:\n" + sockets, "\nProcesses:", {pid: p for pid, p in pc.processes().items() if p[0] == 1}, flush=True)
+    assert len(qemus()) == 1
+    assert not (pc.tmp / two["name"]).exists()
+    assert pc.port_free(two["port"])
 
 emu("game", "on")
 assert "game mode" in json.loads(emu("reserve", "--json", "--wait", "5", ok=(3,)))["reason"]
@@ -82,7 +84,8 @@ while qemus() and time.time() < end:
 assert not qemus(), "game mode left an emulator running"
 emu("game", "off")
 emu("release")
-again = reserve()
-emu("release")
-assert not qemus()
+if not SLOW:
+    reserve()
+    emu("release")
+    assert not qemus()
 print("ALL OK")

@@ -293,6 +293,16 @@ class Case(unittest.TestCase):
         self.ready(self.agent("a"), api="24"); self.ready(self.agent("b"), api="latest")
         self.assertEqual(["-GLDMA,-GLDMA2" in flags for _, flags in self.pc.launched], [True, False])
 
+    def test_slow_boot_gets_more_time_than_a_quiet_one(self):
+        self.pc.booted = lambda serial: False
+        for busy, minutes in ((True, "3"), (False, "1")):
+            if not busy:
+                self.pc.cpu = lambda pid: 0
+            with mock.patch.object(rules, "QUIET_BOOT", 60), mock.patch.object(rules, "BOOT_LIMIT", 180), \
+                    self.assertRaisesRegex(Refused, f"finish starting in {minutes} minutes"):
+                self.leases.reserve(self.agent("a"), {}, limit=2000)
+            self.assertEqual(self.leases.rows("select * from leases"), [])
+
     def test_slow_start_is_not_taken_for_a_hung_one(self):
         self.pc.online_after = 200
         self.ready(self.agent("a")); self.assertEqual(len(self.pc.launched), 1)
