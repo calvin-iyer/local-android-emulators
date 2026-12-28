@@ -174,6 +174,14 @@ class System(unittest.TestCase):
             self.assertEqual("the emulator crashed" in text, not POSIX)
             self.assertEqual(Path(text.split("Its log: ")[1]).read_text(), "log")
 
+    def test_graphics_card(self):
+        import system_posix
+        for mac, virtual, cards, expected in ((True, "0\n", [], True), (True, "1\n", [], False), (True, "", [], True),
+                                              (False, "", [], False), (False, "", [__file__], True)):
+            with self.subTest(mac=mac, virtual=virtual, cards=cards), mock.patch.object(system_posix, "MAC", mac), \
+                    mock.patch.object(system_posix, "output", return_value=virtual), mock.patch.object(Path, "glob", return_value=cards):
+                self.assertEqual(system_posix.has_gpu(), expected)
+
     def test_sweep(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(Machine, "tmp", Path(folder) / "tmp"), \
                 mock.patch.object(Machine, "avd_home", Path(folder)):
