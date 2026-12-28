@@ -52,6 +52,7 @@ class FakeMachine:
     def avds(self): return list(self.list)
     def add_name(self, name, avd): pass
     def forget(self, name): pass
+    def keep_evidence(self, name): return " Its exit code was 0x5. Its log: x.log"
     def log(self, name): return "log"
     def drop_snapshots(self, avd): self.wiped.append(avd["name"])
     def delete_avd(self, avd): self.deleted.append(avd["name"]); self.list.remove(avd)
@@ -315,9 +316,15 @@ class Case(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "2 tries"): self.leases.reserve(self.agent("b"), {}, limit=600)
         self.assertEqual(len(self.leases.rows("select * from leases")), 1)
 
+    def test_serial_is_not_given_out_again_soon(self):
+        a, seen = self.agent("a"), []
+        for _ in range(14):
+            seen.append(self.ready(a)["serial"]); self.leases.release(a)
+        self.assertEqual(len(set(seen[:13])), 13); self.assertEqual(seen[13], seen[0])
+
     def test_emulator_that_closed_is_reported(self):
         a = self.agent("a"); lease = self.ready(a); self.pc.kill(lease["emulator"]); self.leases.purge()
-        self.assertIn("closed by itself", self.leases.events(a)[0]); self.assertEqual(self.leases.mine(a), [])
+        self.assertRegex(self.leases.events(a)[0], r"closed by itself.*tool\. Its exit code was 0x5\. Its log: x\.log\.$"); self.assertEqual(self.leases.mine(a), [])
 
     def test_new_session_id_in_the_same_process_keeps_the_emulator(self):
         a = self.agent("a"); lease = self.ready(a)

@@ -29,7 +29,7 @@ SAME_START = 3  # seconds; Linux calculates start times from the clock, so they 
 GAME_WARNING = 120
 PER_TYPE = 2
 SHELLS = {"bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd"}
-SOFTWARE_GPU = "swiftshader_indirect"
+SOFTWARE_GPU = "swangle"  # not swiftshader_indirect or lavapipe: a Flutter test crashed the emulator with those
 OLD_KERNEL = ["-GLDMA", "-GLDMA2"]  # Android 7: without this its kernel panics in goldfish_dma_mmap in most starts
 
 SCHEMA = """
@@ -186,7 +186,7 @@ class Leases:
             elif lease["state"] == "starting" and not worker and now - lease["created"] > ONLINE_LIMIT:
                 doomed.append((lease, "its start was interrupted"))
             elif lease["emulator"] and not self.running(lease, processes) and not worker:
-                doomed.append((lease, "the emulator closed by itself or was closed outside this tool"))
+                doomed.append((lease, "the emulator closed by itself or was closed outside this tool." + self.machine.keep_evidence(lease["name"])))
             elif not worker and now - lease["used"] > IDLE and not self.is_busy(lease, processes):
                 doomed.append((lease, f"it was not used for {IDLE // 60} minutes"))
         for lease, reason in doomed:
@@ -210,7 +210,7 @@ class Leases:
             db.execute("update leases set state='closing', worker=?, worker_started=? where name=?", (*self.me(), row["name"]))
             if reason:
                 db.execute("insert into events values(?,?,?,?,?,?)", (row["owner"], row["pid"], row["started"], row["label"],
-                           f"Your emulator {row['name']} was closed: {reason}.", now))
+                           f"Your emulator {row['name']} was closed: {reason.rstrip('.')}.", now))
             if requeue and row["kind"] != "prepare":
                 db.execute("insert into waiting(owner,pid,started,project,label,need,created,seen,first) values(?,?,?,?,?,?,?,?,1)",
                            (row["owner"], row["pid"], row["started"], row["project"], row["label"], row["need"], row["created"], 0))
@@ -416,7 +416,8 @@ class Leases:
         if not avd:
             return None, {**details, "reason": reason}
         taken = {lease["port"] for lease in db.execute("select port from leases")}
-        port = next((p for p in PORTS if p not in taken and self.machine.port_free(p)), None)
+        last = int(self.setting(db, "last_port") or 0)  # go round, so that a script with an old serial does not reach a new owner
+        port = next((p for p in sorted(PORTS, key=lambda p: (p <= last, p)) if p not in taken and self.machine.port_free(p)), None)
         if not port:
             return None, {**details, "reason": "no free port"}
         kind = "keep" if need.get("keep") else "prepare" if need.get("prepare") else "copy"
@@ -426,6 +427,7 @@ class Leases:
                  "project": owner.project, "label": label, "need": json.dumps(need), "state": "starting", "ending": None,
                  "emulator": None, "emulator_started": None, "worker": self.me()[0], "worker_started": self.me()[1],
                  "launched": None, "created": now, "used": now}
+        db.execute("insert or replace into settings values('last_port',?)", (str(port),))
         db.execute(f"insert into leases({','.join(lease)}) values({','.join('?' * len(lease))})", tuple(lease.values()))
         db.execute("delete from waiting where id=?", (me["id"] if me else db.execute("select max(id) from waiting").fetchone()[0],))
         return lease, None

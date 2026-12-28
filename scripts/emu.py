@@ -144,7 +144,12 @@ def main():
     commands.add_parser("shortcuts", help="put the game mode shortcuts on the desktop")
     p = commands.add_parser("_close")
     p.add_argument("--token")
+    p = commands.add_parser("_watch")
+    p.add_argument("name")
+    p.add_argument("pid", type=int)
     args = parser.parse_args()
+    if args.action == "_watch":
+        return Machine().record_exit(args.name, args.pid)
     leases = open_leases()
 
     def owner():

@@ -159,6 +159,32 @@ class System(unittest.TestCase):
                 self.pc.forget("lease-x")
             self.assertFalse(data.exists())
 
+    def test_evidence_of_an_emulator_that_ended_is_kept(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Machine, "tmp", Path(folder)), mock.patch.object(machine, "KEPT_LOGS", 2):
+            for number in range(4):
+                (Path(folder) / f"lease-{number}").mkdir()
+                (Path(folder) / f"lease-{number}" / "emulator.log").write_text("log")
+                if not POSIX:
+                    child = self.child([sys.executable, "-c", "import os, time; time.sleep(1); os._exit(0xC0000005 - 2**32)"])
+                    self.pc.record_exit(f"lease-{number}", child.pid)
+                text = self.pc.keep_evidence(f"lease-{number}")
+                self.pc.forget(f"lease-{number}")
+                time.sleep(0.05)
+            self.assertEqual(sorted(p.name for p in (Path(folder) / "ended-by-itself").iterdir()), ["lease-2", "lease-3"])
+            self.assertEqual("the emulator crashed" in text, not POSIX)
+            self.assertEqual(Path(text.split("Its log: ")[1]).read_text(), "log")
+
+    def test_sweep(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Machine, "tmp", Path(folder) / "tmp"), \
+                mock.patch.object(Machine, "avd_home", Path(folder)):
+            for name in ("lease-left", "lease-running", "lease-new", "other"):
+                (Path(folder) / "tmp" / name).mkdir(parents=True)
+                if name != "lease-new":
+                    os.utime(Path(folder) / "tmp" / name, (1e9, 1e9))
+            (Path(folder) / "lease-running.ini").write_text("")
+            self.pc.sweep()
+            self.assertEqual({p.name for p in (Path(folder) / "tmp").iterdir()}, {"lease-running", "lease-new", "other"})
+
     def test_avd_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
