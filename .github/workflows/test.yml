@@ -25,3 +25,55 @@ jobs:
         run: python tests/test_leases.py
       - name: What the hook blocks and allows
         run: python tests/test_hook.py
+      - name: Memory, processes and ports of this computer
+        run: python tests/test_system.py
+
+  posix:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.x" }
+          - { os: macos-latest, python: "3.x" }
+          - { os: macos-15-intel, python: "3.9" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the desktop's program launcher
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -qq libglib2.0-bin
+      - run: python tests/test_leases.py
+      - run: python tests/test_hook.py
+      - run: python tests/test_system.py -v
+
+  emulator:
+    name: real emulator (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:  # the Mac needs half an hour, so it runs only when started by hand
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-15-intel"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - name: Allow KVM
+        if: runner.os == 'Linux'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install the emulator and an image
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "system-images;android-34;google_apis;x86_64" > install.log || { tail -20 install.log; exit 1; }
+          "$ANDROID_HOME/emulator/emulator" -version | head -1
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Reserve, share, release and game mode
+        run: python tests/real_emulator.py

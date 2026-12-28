@@ -1,12 +1,14 @@
 """Rules of leases.py with a fake PC. Threads stand for agents, and one real second is a minute."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 import leases as rules
@@ -32,7 +34,7 @@ class FakeMachine:
         self.list = [avd("old_google", "24"), avd("new_google", "37.0"), avd("old_play", "24", "play", abi="x86"),
                      avd("new_play", "36.1", "play"), avd("signed_in", "34", "play")]
         self.image_list = [avd("", "35", "play", "tablet")]
-        self.total = 64
+        self.total, self.online_after = 64, 5
         self.launched, self.shut_down, self.deleted, self.wiped, self.hang = [], [], [], [], 0
         self.most, self.starting_together = 0, 0
 
@@ -41,6 +43,8 @@ class FakeMachine:
     def memory(self): return self.free
     def total_memory(self): return self.total
     def started(self, pid): return self.live.get(pid)
+    def cpu(self, pid):
+        with self.lock: return sum(self.now() for d in self.devices.values() if d[2] == pid and d[1] <= self.now())  # a hung one uses none
     def processes(self):
         with self.lock: return dict(self.tree)
     def port_free(self, port): return True
@@ -71,7 +75,7 @@ class FakeMachine:
             self.most = max(self.most, len(self.devices))
             return pid
 
-    def is_online(self, device): return self.now() - device[1] > 5
+    def is_online(self, device): return self.now() - device[1] > self.online_after
     def online(self):
         with self.lock: return [s for s, d in self.devices.items() if self.is_online(d)]
     def avd_of(self, serial): return self.devices.get(serial, [""])[0]
@@ -93,11 +97,11 @@ class FakeMachine:
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.pc, self.folder = FakeMachine(), tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(self.folder.cleanup)
-        protected = Path(self.folder.name) / "protected.json"
+        self.pc, self.folder = FakeMachine(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        protected = Path(self.folder) / "protected.json"
         protected.write_text(json.dumps({"signed_in": "Play Games"}))
-        self.leases = Leases(self.pc, self.folder.name, protected)
+        self.leases = Leases(self.pc, self.folder, protected)
         # Each 'reserve' is a process that ends when the call returns.
         local, reserve = threading.local(), self.leases.reserve
         self.leases.me = lambda: (getattr(local, "pid", 4), self.pc.live.get(getattr(local, "pid", 4), 1.0))
@@ -209,9 +213,29 @@ class Case(unittest.TestCase):
     def test_starting_emulators_count_before_they_use_memory(self):
         a, b = map(self.agent, "ab")
         self.pc.free = (21, 21)
-        self.leases.reserve(a, {}, limit=8)  # stops while Android is still starting
-        self.assertEqual(self.leases.mine(a)[0]["state"], "booting")
+        self.pc.booted = lambda serial: False
+        while [lease["state"] for lease in self.leases.mine(a)] != ["booting"]:  # a slow computer needs several calls
+            self.assertEqual(self.leases.reserve(a, {}, limit=2)[0], "waiting")
         self.waits(b, "not enough memory")
+
+    def test_failed_avd_creation_is_explained(self):
+        self.pc.create_avd = mock.Mock(side_effect=OSError("no space"))
+        with self.assertRaisesRegex(Refused, "no space"):
+            self.ready(self.agent("a"), tablet=True, play=True)
+
+    def test_emulator_that_turns_into_qemu(self):
+        """macOS and Linux: the emulator's own process becomes qemu, so there is no child."""
+        def launch(name, port, flags, window=False):
+            pid = self.pc.process(1, "qemu-system-aarch64-headless")
+            self.pc.devices[f"emulator-{port}"] = [name, self.pc.now(), pid]
+            return pid
+        self.pc.launch = launch
+        a = self.agent("a"); lease = self.ready(a)
+        self.assertEqual(self.leases.outsiders(), (0, {}))
+        self.pc.process(1, "qemu-system-aarch64-headless")
+        self.assertEqual(self.leases.outsiders()[0], 1)
+        self.leases.release(a)
+        self.assertIsNone(self.pc.started(lease["emulator"]))
 
     def test_outside_emulators_count(self):
         rules.MAX_EMULATORS = 1
@@ -247,12 +271,14 @@ class Case(unittest.TestCase):
         self.pc.jump += 31 * 60; self.leases.purge(); self.assertEqual(self.leases.mine(a), [])
 
     def test_abandoned_while_booting(self):
-        a = self.agent("a"); self.leases.reserve(a, {}, limit=8)
+        a = self.agent("a"); self.pc.booted = lambda serial: False; self.leases.reserve(a, {}, limit=8)
         self.pc.jump += 31 * 60; self.leases.purge(); self.assertEqual(self.leases.mine(a), [])
 
     def test_killed_reserve_continues(self):
         a, b = map(self.agent, "ab")
+        self.pc.online_after = 1e6
         self.leases.reserve(a, {}, limit=2)
+        self.pc.online_after = 5
         first = self.leases.mine(a)[0]
         self.assertEqual(first["state"], "starting")
         self.assertEqual(self.ready(a)["name"], first["name"])
@@ -268,6 +294,20 @@ class Case(unittest.TestCase):
         self.pc.list.append({**self.pc.list[0], "name": "old", "api": "24"})
         self.ready(self.agent("a"), api="24"); self.ready(self.agent("b"), api="latest")
         self.assertEqual(["-GLDMA,-GLDMA2" in flags for _, flags in self.pc.launched], [True, False])
+
+    def test_slow_boot_gets_more_time_than_a_quiet_one(self):
+        self.pc.booted = lambda serial: False
+        for busy, minutes in ((True, "3"), (False, "1")):
+            if not busy:
+                self.pc.cpu = lambda pid: 0
+            with mock.patch.object(rules, "QUIET_BOOT", 60), mock.patch.object(rules, "BOOT_LIMIT", 180), \
+                    self.assertRaisesRegex(Refused, f"finish starting in {minutes} minutes"):
+                self.leases.reserve(self.agent("a"), {}, limit=2000)
+            self.assertEqual(self.leases.rows("select * from leases"), [])
+
+    def test_slow_start_is_not_taken_for_a_hung_one(self):
+        self.pc.online_after = 200
+        self.ready(self.agent("a")); self.assertEqual(len(self.pc.launched), 1)
 
     def test_hung_start_is_retried_once(self):
         self.pc.hang = 1; self.ready(self.agent("a")); self.assertEqual(len(self.pc.launched), 2)
@@ -356,7 +396,7 @@ class Case(unittest.TestCase):
         self.assertEqual(found, [("swiftshader_indirect", None), ("host", "Vulkan"), ("swiftshader_indirect", "X,-GLDMA,-GLDMA2")])
 
     def test_avd_with_a_read_only_file_is_deleted_completely(self):
-        machine, home = Machine.__new__(Machine), Path(self.folder.name)
+        machine, home = Machine.__new__(Machine), Path(self.folder)
         machine.avd_home, folder = home, home / "x.avd"
         (folder / "data").mkdir(parents=True)
         for file in (folder / "config.ini", home / "x.ini", folder / "data" / "pstore.bin"): file.write_text("")

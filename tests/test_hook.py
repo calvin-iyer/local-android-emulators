@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
-from hook import decide
+from hook import QUICK, decide
 
 MINE = {"name": "lease-me-1", "serial": "emulator-5560", "project": "me"}
 OTHER = {"name": "lease-you-2", "serial": "emulator-5562", "project": "you"}
@@ -52,6 +52,18 @@ Stop-Process -Id 777
 Stop-Process -Name emulator
 Get-Process qemu* | Stop-Process
 pkill -f qemu
+~/Library/Android/sdk/platform-tools/adb -s emulator-5562 shell ls
+"$HOME/Library/Android/sdk/emulator/emulator" -avd Pixel_9 &
+~/Android/Sdk/emulator/emulator @pixel
+zsh -c "adb -s emulator-5562 shell ls"
+sg kvm -c "emulator -avd x"
+caffeinate -i adb -s emulator-5562 shell ls
+kill -9 777
+killall qemu-system-aarch64-headless
+kill $(pgrep -f qemu-system)
+kill -9 `pidof qemu-system-x86_64-headless`
+pgrep qemu | xargs kill
+ps aux | grep qemu | awk '{print $2}' | xargs kill -9
 avdmanager delete avd -n x
 avdmanager create avd -n x -k y
 """.strip().splitlines()
@@ -85,10 +97,16 @@ emulator -version
 avdmanager list avd
 taskkill /F /PID 778
 Stop-Process -Id 12
+kill 12
+kill $(pgrep node)
+ps aux | grep qemu
+pgrep -fl emulator
+~/Library/Android/sdk/emulator/emulator -list-avds
 cat adb.log | grep emulator-5562
 ls C:/Android/Sdk/emulator
 """.strip().splitlines() + ["cat > run.sh <<'EOF'\nadb -s emulator-5562 shell ls\nEOF\necho ok",
-                            "git commit -m @'\nadb install x\n'@", "python - <<'X'\nprint('adb install')\nX"]
+                            "git commit -m @'\nadb install x\n'@", "python - <<'X'\nprint('adb install')\nX",
+                            "cat > t.txt <<'X'\npgrep qemu | xargs kill\nkill $(pgrep qemu)\nX"]
 
 
 def ask(command, mine=(MINE,), tool="Bash", emulators=(777,)):
@@ -96,6 +114,10 @@ def ask(command, mine=(MINE,), tool="Bash", emulators=(777,)):
 
 
 class Hook(unittest.TestCase):
+    def test_quick_check_lets_everything_blocked_through(self):
+        for command in BLOCKED:
+            with self.subTest(command): self.assertRegex(command, QUICK)
+
     def test_blocked(self):
         for command in BLOCKED:
             with self.subTest(command): self.assertTrue(ask(command)[0])
