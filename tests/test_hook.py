@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
-from hook import decide
+from hook import QUICK, decide
 
 MINE = {"name": "lease-me-1", "serial": "emulator-5560", "project": "me"}
 OTHER = {"name": "lease-you-2", "serial": "emulator-5562", "project": "you"}
@@ -114,6 +114,10 @@ def ask(command, mine=(MINE,), tool="Bash", emulators=(777,)):
 
 
 class Hook(unittest.TestCase):
+    def test_quick_check_lets_everything_blocked_through(self):
+        for command in BLOCKED:
+            with self.subTest(command): self.assertRegex(command, QUICK)
+
     def test_blocked(self):
         for command in BLOCKED:
             with self.subTest(command): self.assertTrue(ask(command)[0])

@@ -211,8 +211,9 @@ class Case(unittest.TestCase):
     def test_starting_emulators_count_before_they_use_memory(self):
         a, b = map(self.agent, "ab")
         self.pc.free = (21, 21)
-        self.leases.reserve(a, {}, limit=8)  # stops while Android is still starting
-        self.assertEqual(self.leases.mine(a)[0]["state"], "booting")
+        self.pc.booted = lambda serial: False
+        while [lease["state"] for lease in self.leases.mine(a)] != ["booting"]:  # a slow computer needs several calls
+            self.assertEqual(self.leases.reserve(a, {}, limit=2)[0], "waiting")
         self.waits(b, "not enough memory")
 
     def test_failed_avd_creation_is_explained(self):

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EMU = f'{"python" if sys.platform == "win32" else "python3"} "{HERE / "emu.py"}"'
 HINT = f"Reserve your own emulator first: {EMU} reserve   (options: --play, --api N, --tablet; see the local-android-emulators skill)."
-QUICK = re.compile(r"adb|emulator|flutter|gradle|avdmanager|qemu|-avd", re.I)
+QUICK = re.compile(r"adb|emulator|flutter|gradle|avdmanager|qemu|-avd|kill|stop-process|spps", re.I)
 WRAPPERS = {"timeout", "nohup", "env", "time", "exec", "command", "sudo", "start", "start-process", "winpty", "then", "do", "else",
             "if", "while", "until", "!", "&", "{", "(", "xargs", "setsid", "try", "return", "stdbuf", "nice", "gtimeout", "caffeinate", "arch", "ionice", "taskset"}
 RUNNERS = {"bash", "sh", "zsh", "dash", "fish", "sg", "pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression", "wsl"}
