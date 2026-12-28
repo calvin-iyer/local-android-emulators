@@ -339,6 +339,22 @@ class Case(unittest.TestCase):
         self.pc.image_list = [avd("", "30")]
         with self.assertRaisesRegex(Refused, "which is the limit"): self.leases.reserve(self.agent("a"), {"api": "30"})
 
+    def test_extra_version_that_the_user_agreed_to(self):
+        self.pc.image_list = [avd("", "30"), avd("", "29")]
+        name = "agents_phone_google_api_30"
+        self.leases.protected_file.with_name("extra.json").write_text(json.dumps({name: "agreed"}))
+        self.assertEqual(self.ready(self.agent("a"), api="30")["avd"], name)
+        self.assertEqual(self.leases.extras(), [])
+        with self.assertRaisesRegex(Refused, "which is the limit"): self.leases.reserve(self.agent("b"), {"api": "29"})
+        self.leases.release(self.agent("c"))
+        with self.assertRaisesRegex(Refused, "not above the limit"): self.leases.cleanup([name])
+
+    def test_graphics_options_reach_the_emulator(self):
+        self.pc.list.append(avd("older_google", "23"))
+        self.ready(self.agent("a")); self.ready(self.agent("b"), gpu="host", features=["Vulkan"]); self.ready(self.agent("c"), api="lowest", features=["X"])
+        found = [(f[f.index("-gpu") + 1], f[f.index("-feature") + 1] if "-feature" in f else None) for _, f in self.pc.launched]
+        self.assertEqual(found, [("swiftshader_indirect", None), ("host", "Vulkan"), ("swiftshader_indirect", "X,-GLDMA,-GLDMA2")])
+
     def test_avd_with_a_read_only_file_is_deleted_completely(self):
         machine, home = Machine.__new__(Machine), Path(self.folder.name)
         machine.avd_home, folder = home, home / "x.avd"

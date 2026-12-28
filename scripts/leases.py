@@ -24,8 +24,8 @@ SETTLE = 60
 GAME_WARNING = 120
 PER_TYPE = 2
 SHELLS = {"bash.exe", "sh.exe", "pwsh.exe", "powershell.exe", "cmd.exe"}
-GPU = ["-gpu", "swiftshader_indirect"]
-OLD_KERNEL = ["-feature", "-GLDMA,-GLDMA2"]  # Android 7: without this its kernel panics in goldfish_dma_mmap in most starts
+SOFTWARE_GPU = "swiftshader_indirect"
+OLD_KERNEL = ["-GLDMA", "-GLDMA2"]  # Android 7: without this its kernel panics in goldfish_dma_mmap in most starts
 
 SCHEMA = """
 create table if not exists leases(name text primary key, avd text, kind text, port integer unique, owner text, pid integer,
@@ -89,13 +89,23 @@ class Leases:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute(query, values)]
 
-    def protected(self):
+    @staticmethod
+    def user_list(file):
+        """AVD names and reasons, written by the user."""
         try:
-            return dict(json.loads(self.protected_file.read_text(encoding="utf-8")))
+            return dict(json.loads(file.read_text(encoding="utf-8")))
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
-            raise Refused(f"Cannot read the list of protected AVDs, so nothing is changed: {self.protected_file}: {error}")
+            raise Refused(f"Cannot read this list of AVDs, so nothing is changed: {file}: {error}")
+
+    def protected(self):
+        """Never copied, wiped or deleted."""
+        return self.user_list(self.protected_file)
+
+    def uncounted(self):
+        """Not counted in the limit per type: protected AVDs, and extra versions the user agreed to."""
+        return {**self.user_list(self.protected_file.with_name("extra.json")), **self.protected()}
 
     # Owners
 
@@ -284,12 +294,12 @@ class Leases:
         if not images:
             raise Refused("No AVD and no installed system image fits this need. Run 'catalog' to see what is here. Installing "
                           "another image is a download of several GB, so ask the user first.")
-        image, protected = images[0], self.protected()
-        same = [a["name"] for a in self.machine.avds() if type_of(a) == type_of(image) and a["name"] not in protected]
-        if len(same) >= PER_TYPE:
-            raise Refused(f"No AVD fits, and there are already {len(same)} AVDs of this type ({', '.join(same)}), which is the "
-                          "limit. Use one of those versions, or ask the user which one to replace.")
+        image, uncounted = images[0], self.uncounted()
         name = f"agents_{image['form']}_{image['services']}_api_{image['api']}"
+        same = [a["name"] for a in self.machine.avds() if type_of(a) == type_of(image) and a["name"] not in uncounted]
+        if len(same) >= PER_TYPE and name not in uncounted:
+            raise Refused(f"No AVD fits, and there are already {len(same)} AVDs of this type ({', '.join(same)}), which is the "
+                          f"limit. Use one of those versions, or ask the user to replace one or to allow '{name}' in extra.json.")
         with self.change() as db:  # a second agent with the same need waits here, then finds the AVD
             if name not in [a["name"] for a in self.machine.avds()]:
                 self.machine.create_avd(name, image)
@@ -408,9 +418,13 @@ class Leases:
         return lease, None
 
     def launch(self, lease, window):
-        flags = [*GPU, "-no-snapshot", *{"copy": ["-read-only"], "keep": [], "prepare": ["-wipe-data"]}[lease["kind"]]]
+        need = json.loads(lease["need"])
+        features = list(need.get("features", []))
+        flags = ["-gpu", need.get("gpu", SOFTWARE_GPU), "-no-snapshot", *{"copy": ["-read-only"], "keep": [], "prepare": ["-wipe-data"]}[lease["kind"]]]
         if number(next(a["api"] for a in self.machine.avds() if a["name"] == lease["avd"])) < number("26"):
-            flags += OLD_KERNEL
+            features += OLD_KERNEL
+        if features:
+            flags += ["-feature", ",".join(features)]
         if lease["kind"] == "copy":
             self.machine.add_name(lease["name"], lease["avd"])
         pid = self.machine.launch(lease["name"], lease["port"], flags, window)
@@ -493,9 +507,9 @@ class Leases:
 
     def extras(self):
         """AVDs above the limit. Each type keeps its lowest and its latest Android version."""
-        protected, types = self.protected(), {}
+        uncounted, types = self.uncounted(), {}
         for avd in self.machine.avds():
-            if avd["name"] not in protected:
+            if avd["name"] not in uncounted:
                 types.setdefault(type_of(avd), []).append(avd)
         extra = []
         for avds in types.values():
