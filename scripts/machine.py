@@ -69,6 +69,10 @@ class Machine:
         """Running processes: id -> (parent's id, program name in lower case)."""
         return system.processes()
 
+    def cpu(self, pid):
+        """CPU seconds that this process has used."""
+        return system.cpu(pid)
+
     def adb(self, *args, serial=None, timeout=15):
         """Output of an adb command on this computer's own server, or '' if it failed."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("ANDROID_ADB_SERVER") and k != "ANDROID_SERIAL"}

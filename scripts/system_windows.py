@@ -58,7 +58,8 @@ def total_memory():
     return memory_status().total
 
 
-def started(pid):
+def process_times(pid):
+    """Start time and used CPU seconds, or None if the process is not running."""
     handle = kernel.OpenProcess(0x1000, False, pid or 0)
     if not handle:
         return None
@@ -67,9 +68,18 @@ def started(pid):
         kernel.GetExitCodeProcess(handle, ctypes.byref(code))
         if code.value != 259 or not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
             return None
-        return ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
+        begin, _, in_kernel, in_program = (((t.dwHighDateTime << 32) + t.dwLowDateTime) / 1e7 for t in times)
+        return begin - 11644473600, in_kernel + in_program
     finally:
         kernel.CloseHandle(handle)
+
+
+def started(pid):
+    return (process_times(pid) or (None,))[0]
+
+
+def cpu(pid):
+    return (process_times(pid) or (0, 0))[1]
 
 
 def processes():

@@ -67,7 +67,12 @@ assert hook(f"kill {qemus()[0]}") and hook("pkill -f qemu")
 stranger.kill()
 
 emu("release", "--label", "two")
-assert len(qemus()) == 1 and not (pc.tmp / two["name"]).exists() and pc.port_free(two["port"])
+left = [str(f) for f in (pc.tmp / two["name"]).rglob("*")]
+sockets = subprocess.run("(ss -tanp || netstat -anp tcp) 2>/dev/null | grep -E '556[0-9]'", shell=True, capture_output=True, text=True).stdout
+print("Left behind:", left, "\nSockets:\n" + sockets, "\nProcesses:", {pid: p for pid, p in pc.processes().items() if p[0] == 1}, flush=True)
+assert len(qemus()) == 1
+assert not (pc.tmp / two["name"]).exists()
+assert pc.port_free(two["port"])
 
 emu("game", "on")
 assert "game mode" in json.loads(emu("reserve", "--json", "--wait", "5", ok=(3,)))["reason"]

@@ -34,7 +34,7 @@ class FakeMachine:
         self.list = [avd("old_google", "24"), avd("new_google", "37.0"), avd("old_play", "24", "play", abi="x86"),
                      avd("new_play", "36.1", "play"), avd("signed_in", "34", "play")]
         self.image_list = [avd("", "35", "play", "tablet")]
-        self.total = 64
+        self.total, self.online_after = 64, 5
         self.launched, self.shut_down, self.deleted, self.wiped, self.hang = [], [], [], [], 0
         self.most, self.starting_together = 0, 0
 
@@ -43,6 +43,8 @@ class FakeMachine:
     def memory(self): return self.free
     def total_memory(self): return self.total
     def started(self, pid): return self.live.get(pid)
+    def cpu(self, pid):
+        with self.lock: return sum(self.now() for d in self.devices.values() if d[2] == pid and d[1] <= self.now())  # a hung one uses none
     def processes(self):
         with self.lock: return dict(self.tree)
     def port_free(self, port): return True
@@ -73,7 +75,7 @@ class FakeMachine:
             self.most = max(self.most, len(self.devices))
             return pid
 
-    def is_online(self, device): return self.now() - device[1] > 5
+    def is_online(self, device): return self.now() - device[1] > self.online_after
     def online(self):
         with self.lock: return [s for s, d in self.devices.items() if self.is_online(d)]
     def avd_of(self, serial): return self.devices.get(serial, [""])[0]
@@ -290,6 +292,10 @@ class Case(unittest.TestCase):
         self.pc.list.append({**self.pc.list[0], "name": "old", "api": "24"})
         self.ready(self.agent("a"), api="24"); self.ready(self.agent("b"), api="latest")
         self.assertEqual(["-GLDMA,-GLDMA2" in flags for _, flags in self.pc.launched], [True, False])
+
+    def test_slow_start_is_not_taken_for_a_hung_one(self):
+        self.pc.online_after = 200
+        self.ready(self.agent("a")); self.assertEqual(len(self.pc.launched), 1)
 
     def test_hung_start_is_retried_once(self):
         self.pc.hang = 1; self.ready(self.agent("a")); self.assertEqual(len(self.pc.launched), 2)

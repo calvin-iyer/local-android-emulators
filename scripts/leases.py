@@ -19,7 +19,9 @@ RESERVE_LIMIT = 9 * 60
 OFFER_COLAB_AFTER = 15 * 60
 WAITER_ACTIVE = 15
 WAITER_FORGOTTEN = 10 * 60
-ONLINE_LIMIT = 90  # a hung start uses no CPU and never comes online
+ONLINE_LIMIT = 90  # after this long, a start that is not online and uses almost no CPU is hung
+HUNG_CPU = 0.2  # of one core
+CPU_SAMPLE = 15
 BOOT_LIMIT = 6 * 60
 SETTLE = 60
 SAME_START = 3  # seconds; Linux calculates start times from the clock, so they can shift a little
@@ -139,6 +141,10 @@ class Leases:
 
     def running(self, lease, processes):
         return self.alive(lease["emulator"], lease["emulator_started"]) or lease["emulator"] in self.qemus(processes).values()
+
+    def cpu(self, lease):
+        qemus = self.qemus(self.machine.processes())
+        return sum(self.machine.cpu(pid) for pid in {lease["emulator"], *(p for p, parent in qemus.items() if parent == lease["emulator"])})
 
     def outsiders(self, leases=None):
         """Emulators started without this tool: how many, and which AVDs they use."""
@@ -441,7 +447,7 @@ class Leases:
 
     def start(self, lease, window, deadline):
         """Bring a reservation to 'ready'. Returns None if the deadline comes first."""
-        serial, tries = f"emulator-{lease['port']}", 0
+        serial, tries, sample = f"emulator-{lease['port']}", 0, None
         try:
             if not lease["emulator"]:
                 self.launch(lease, window)
@@ -468,13 +474,20 @@ class Leases:
             if state == "booting" and self.machine.booted(serial):
                 self.set_state(lease, "ready")
                 continue
-            if dead or (state == "starting" and now - lease["launched"] > ONLINE_LIMIT):
+            hung = False
+            if state == "starting" and now - lease["launched"] > ONLINE_LIMIT - CPU_SAMPLE:
+                sample = sample or (now, self.cpu(lease))
+                if now - sample[0] >= CPU_SAMPLE:
+                    used = self.cpu(lease)
+                    hung, sample = (used - sample[1]) / (now - sample[0]) < HUNG_CPU, (now, used)
+            if dead or hung:
                 tries += 1
                 if tries > 1:
                     log = self.machine.log(lease["name"])
                     self.end(lease)
                     raise Refused(f"The emulator did not start in 2 tries. The end of its log:\n{log}")
                 self.close({**lease, "kind": "copy"})
+                sample = None
                 self.launch(lease, window)
             elif now - lease["launched"] > BOOT_LIMIT:
                 self.end(lease)

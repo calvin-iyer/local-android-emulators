@@ -49,6 +49,11 @@ class System(unittest.TestCase):
         self.assertIsNone(self.pc.started(None))
         self.assertIsNone(self.pc.started(2**22 + 12345))
 
+    def test_cpu(self):
+        idle, busy = self.child(), self.child([sys.executable, "-c", "while True: pass"])
+        self.assertTrue(until(lambda: self.pc.cpu(busy.pid) > 1))
+        self.assertLess(self.pc.cpu(idle.pid), 1)
+
     def test_processes(self):
         child = self.child()
         parent, name = self.pc.processes()[child.pid]
@@ -192,13 +197,14 @@ class Parsing(unittest.TestCase):
     def test_linux(self):
         text = "MemTotal: 16000 kB\nMemFree: 1 kB\nMemAvailable:    9000 kB\nSwapTotal: 4000 kB\nSwapFree: 3000 kB\n"
         self.assertEqual(system.parse_meminfo(text), (9000 * 1024, 12000 * 1024, 16000 * 1024))
-        fields = " ".join(["S", "77"] + ["0"] * 17 + ["4242"] + ["0"] * 5)
-        self.assertEqual(system.parse_stat(f"12 (tmux: a) b) {fields}"), ("S", 77, 4242))
+        fields = " ".join(["S", "77"] + ["0"] * 9 + ["30", "12"] + ["0"] * 6 + ["4242"] + ["0"] * 5)
+        self.assertEqual(system.parse_stat(f"12 (tmux: a) b) {fields}"), ("S", 77, 4242, 42))
 
     def test_macos(self):
         text = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:      100.\nPages active:    900.\n"
                 "Pages inactive:  200.\nPages speculative: 30.\nPages purgeable: 7.\n")
         self.assertEqual(system.parse_vm_stat(text), 330 * 16384)
+        self.assertEqual((system.parse_ps_time("   1:02.50\n"), system.parse_ps_time("1:00:01"), system.parse_ps_time("")), (62.5, 3601, 0))
         self.assertEqual(system.parse_ps_start("Ss   Mon Dec 28 12:00:05 2026\n"), 1798459205)
         self.assertIsNone(system.parse_ps_start("Z    Mon Dec 28 12:00:05 2026"))
         self.assertIsNone(system.parse_ps_start(""))

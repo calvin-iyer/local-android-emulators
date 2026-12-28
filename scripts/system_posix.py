@@ -50,9 +50,9 @@ def total_memory():
 
 
 def parse_stat(text):
-    """State, parent and start (in clock ticks after boot) from /proc/PID/stat. The name in it may hold spaces and brackets."""
+    """State, parent, start (after boot) and used CPU, in clock ticks, from /proc/PID/stat. Its name field may hold spaces and brackets."""
     fields = text[text.rindex(")") + 2:].split()
-    return fields[0], int(fields[1]), int(fields[19])
+    return fields[0], int(fields[1]), int(fields[19]), int(fields[11]) + int(fields[12])
 
 
 def parse_ps_start(text):
@@ -69,13 +69,31 @@ def started(pid):
     if MAC:
         return parse_ps_start(output("ps", "-o", "stat=,lstart=", "-p", str(pid)))
     try:
-        state, _, ticks = parse_stat(Path(f"/proc/{pid}/stat").read_text(errors="replace"))
+        state, _, ticks, _ = parse_stat(Path(f"/proc/{pid}/stat").read_text(errors="replace"))
     except OSError:
         return None
     if state in "ZX":  # ended, but its parent has not noticed
         return None
     boot = int(re.search(r"^btime (\d+)", Path("/proc/stat").read_text(), re.M)[1])
     return boot + ticks / os.sysconf("SC_CLK_TCK")
+
+
+def parse_ps_time(text):
+    """Seconds from the CPU time that ps prints, such as 1:02.50 or 1:02:03."""
+    seconds = 0
+    for part in text.strip().split(":"):
+        seconds = seconds * 60 + float(part or 0)
+    return seconds
+
+
+def cpu(pid):
+    """CPU seconds that a process has used."""
+    if MAC:
+        return parse_ps_time(output("ps", "-o", "time=", "-p", str(pid)))
+    try:
+        return parse_stat(Path(f"/proc/{pid}/stat").read_text(errors="replace"))[3] / os.sysconf("SC_CLK_TCK")
+    except OSError:
+        return 0
 
 
 def program(path):
@@ -95,7 +113,7 @@ def processes():
     for folder in Path("/proc").iterdir():
         if folder.name.isdigit():
             try:
-                state, parent, _ = parse_stat((folder / "stat").read_text(errors="replace"))
+                state, parent, _, _ = parse_stat((folder / "stat").read_text(errors="replace"))
                 name = (folder / "comm").read_text(errors="replace").strip()
                 if name != "claude":
                     try:
