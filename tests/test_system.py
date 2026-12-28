@@ -134,6 +134,21 @@ class System(unittest.TestCase):
                              f"{tmp}|-avd lease-x -port 5560 -no-audio -no-boot-anim -no-window -read-only")
             self.pc.kill(pid)
 
+    def test_data_is_removed_although_a_helper_still_writes(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Machine, "tmp", Path(folder)), \
+                mock.patch.object(Machine, "avd_home", Path(folder)):
+            data = Path(folder) / "lease-x"
+            (data / "sub").mkdir(parents=True)
+            remove, calls = shutil.rmtree, []
+            def rmtree(path, **options):
+                remove(path, **options)
+                calls.append(path)
+                if len(calls) == 1:
+                    data.mkdir()
+            with mock.patch.object(machine.shutil, "rmtree", rmtree):
+                self.pc.forget("lease-x")
+            self.assertFalse(data.exists())
+
     def test_avd_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)

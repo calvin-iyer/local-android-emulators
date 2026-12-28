@@ -138,7 +138,11 @@ class Machine:
         """Remove the extra name and the temporary data of a closed copy."""
         if name.startswith("lease-"):
             (self.avd_home / f"{name}.ini").unlink(missing_ok=True)
-        shutil.rmtree(self.tmp / name, ignore_errors=True)
+        for _ in range(30):  # helpers of the emulator still write here while they end
+            shutil.rmtree(self.tmp / name, ignore_errors=True)
+            if not (self.tmp / name).exists():
+                break
+            time.sleep(0.1)
 
     def images(self):
         """Installed system images that can run on this computer's processor."""
