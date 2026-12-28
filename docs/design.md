@@ -30,8 +30,8 @@ On a 16-thread PC with 64 GB of RAM, Windows 11, emulator 36.6.11 and Windows Hy
 | Start time | 27 to 41 s for a clean copy without a window |
 | Memory | About 2.7 GB in use and 5.3 GB reserved per copy, although the AVD says 2 GB |
 | Changed data goes to the `TEMP` folder | So `TEMP` is set to a folder next to the AVDs |
-| Android 7 crashes in most starts | Its kernel panics in `goldfish_dma_mmap`. With `-feature -GLDMA,-GLDMA2`, 8 of 8 starts worked |
-| Vulkan on Android 17 crashes emulator 36.6.11 | With `-gpu host -feature Vulkan`, `cmd gpu vkjson` ended the emulator with `FATAL: Unhandled V`. Android 14 was fine, and so were both with emulator 37.2.13. `-gpu host` alone gives no Vulkan device |
+| Android 7 crashes in most starts | Its kernel panics in `goldfish_dma_mmap`. With `-feature -GLDMA,-GLDMA2`, 8 of 8 starts worked, and 14 of 14 on emulator 37.3.10. The first two starts right after that update hung for an unknown reason |
+| Vulkan on Android 17 crashes emulator 36.6.11 | With `-gpu host -feature Vulkan`, `cmd gpu vkjson` ended the emulator with `FATAL: Unhandled V`. Android 14 was fine, and so were both with emulators 37.2.13 and 37.3.10. `-gpu host` alone gives no Vulkan device |
 | `sys.boot_completed` comes before the screen is drawn | Android 7 screenshots were black for about 1 s. So "ready" also waits for the home or lock screen |
 
 ## Rules

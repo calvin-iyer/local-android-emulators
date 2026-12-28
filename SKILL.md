@@ -72,7 +72,7 @@ apps that are not yours. Use it only when the test needs the account.
 | `was closed: ...` | Reserve again. The text says why |
 | `did not start in 2 tries` | The AVD's data may be damaged. Tell the user; `prepare` repairs it by wiping it |
 | `Another emulator instance is running` | Something outside this tool holds that AVD. `status` lists it. Tell the user |
-| The emulator disappears when an app uses Vulkan | Emulator 36.6 crashes with Vulkan on Android 17. Use `--api 34`; emulator 37.2 did not crash |
+| The emulator disappears when an app uses Vulkan | Emulator 36.6 crashes with Vulkan on Android 17, and 37.3 does not. Tell the user to update the emulator, or use `--api 34` |
 | `Cannot tell which agent this is` | Pass `--owner` and `--pid` |
 
 Limits and rules are at the top of `scripts/leases.py`. The reasons are in `docs/design.md`.

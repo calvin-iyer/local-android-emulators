@@ -23,13 +23,13 @@ agent has waited 15 minutes, this skill suggests it.
 
 - Windows, with Windows Hypervisor Platform switched on for the emulator
 - Python 3.12 or later as `python` on `PATH`. No packages are needed
-- The Android SDK with the emulator, platform tools and command-line tools, and `ANDROID_HOME` set if it is not in the default folder
+- The Android SDK with the emulator (37.2 or later if you test Vulkan on Android 17), platform tools and command-line tools, and `ANDROID_HOME` set if it is not in the default folder
 - At least one installed system image
 - Memory: each emulator needs about 6 GB. On a 64 GB PC 10 GB stay free, on a 16 GB PC 2.6 GB
 
 macOS and Linux are not supported yet.
 
-**What has been tested:** Windows 11, emulator 36.6, Android 7, 15 (tablet), 16 and 17 images, with Gradle and Flutter tests. The mobile-mcp
+**What has been tested:** Windows 11, emulator 36.6 and 37.3, Android 7, 10, 14, 15 (tablet), 16 and 17 images, with Gradle and Flutter tests. The mobile-mcp
 part of the hook has only been covered by the automated tests.
 
 ## Install in Claude Code
