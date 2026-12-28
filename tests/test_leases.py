@@ -148,6 +148,8 @@ class Case(unittest.TestCase):
             with lock:
                 self.assertNotIn(lease["serial"], held)
                 held.add(lease["serial"]); seen.append(lease["name"])
+            end = time.monotonic() + 30
+            while self.pc.most < 4 and time.monotonic() < end: time.sleep(0.01)  # on a slow computer the first ends before the fourth starts
             self.pc.sleep(10)
             with lock: held.discard(lease["serial"])
             self.leases.release(owner)
@@ -370,7 +372,7 @@ class Case(unittest.TestCase):
         self.ready(b)
 
     def test_game_mode_switched_off_in_time(self):
-        a = self.agent("a"); self.ready(a); token, _ = self.leases.game_on()
+        a = self.agent("a"); self.ready(a); token, _ = self.leases.game_on(warning=6000)
         closer = threading.Thread(target=self.leases.game_close, args=(token,)); closer.start()
         self.pc.sleep(20); self.leases.game_off(); closer.join()
         self.assertEqual(len(self.leases.mine(a)), 1); self.assertIsNone(self.leases.mine(a)[0]["ending"])
@@ -378,7 +380,9 @@ class Case(unittest.TestCase):
     def test_game_mode_during_a_start(self):
         a, result = self.agent("a"), []
         worker = threading.Thread(target=lambda: result.append(self.leases.reserve(a, {}, limit=200))); worker.start()
-        self.pc.sleep(8); token, _ = self.leases.game_on(warning=0); self.assertTrue(self.leases.game_close(token)); worker.join()
+        end = time.monotonic() + 30
+        while not self.pc.launched and time.monotonic() < end: time.sleep(0.01)
+        token, _ = self.leases.game_on(warning=0); self.assertTrue(self.leases.game_close(token)); worker.join()
         self.assertEqual(result[0][0], "waiting"); self.assertEqual(self.pc.devices, {})
 
     def test_cleanup_keeps_lowest_and_latest(self):
