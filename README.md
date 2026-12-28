@@ -30,8 +30,16 @@ agent has waited 15 minutes, this skill suggests it.
 - At least one installed system image
 - Memory: each emulator needs about 6 GB. On a 64 GB PC 10 GB stay free, on a 16 GB PC 2.6 GB
 
-**What has been tested:** Windows 11, emulator 36.6 and 37.3, Android 7, 10, 14, 15 (tablet), 16 and 17 images, with Gradle and Flutter tests. The mobile-mcp
-part of the hook has only been covered by the automated tests.
+**What has been tested**
+
+| | |
+|---|---|
+| Windows 11 | Daily use. Emulator 36.6 and 37.3, Android 7, 10, 14, 15 (tablet), 16 and 17, with Gradle and Flutter tests |
+| Linux (Ubuntu, x86_64) | Real emulators with Android 14 on GitHub's machines: reservations, two at once, the hook, release and game mode |
+| macOS (Intel) | The same with one emulator |
+| macOS (Apple chip) | Only the automated tests. GitHub's machines cannot run an emulator there, so [reports](https://github.com/calvin-iyer/local-android-emulators/issues) are welcome |
+
+The mobile-mcp part of the hook has only been covered by the automated tests.
 
 ## Install in Claude Code
 
