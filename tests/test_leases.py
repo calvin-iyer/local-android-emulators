@@ -243,7 +243,7 @@ class Case(unittest.TestCase):
         self.assertEqual(self.leases.events(a), [])
 
     def test_shell_from_before_the_reservation_does_not_count_as_a_command(self):
-        a = self.agent("a"); self.pc.process(a.pid, "cmd.exe"); self.ready(a)
+        a = self.agent("a"); self.pc.process(a.pid, "cmd.exe"); self.pc.jump += 60; self.ready(a)
         self.pc.jump += 31 * 60; self.leases.purge(); self.assertEqual(self.leases.mine(a), [])
 
     def test_abandoned_while_booting(self):
