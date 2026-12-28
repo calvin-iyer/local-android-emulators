@@ -75,6 +75,9 @@ class Machine:
         """CPU seconds that this process has used."""
         return system.cpu(pid)
 
+    def has_gpu(self):
+        return system.has_gpu()
+
     def adb(self, *args, serial=None, timeout=15):
         """Output of an adb command on this computer's own server, or '' if it failed."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("ANDROID_ADB_SERVER") and k != "ANDROID_SERIAL"}

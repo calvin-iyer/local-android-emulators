@@ -42,6 +42,8 @@ class FakeMachine:
     def sleep(self, seconds): time.sleep(seconds / SPEED)
     def memory(self): return self.free
     def total_memory(self): return self.total
+    gpu = True
+    def has_gpu(self): return self.gpu
     def started(self, pid): return self.live.get(pid)
     def cpu(self, pid):
         with self.lock: return sum(self.now() for d in self.devices.values() if d[2] == pid and d[1] <= self.now())  # a hung one uses none
@@ -400,7 +402,14 @@ class Case(unittest.TestCase):
         self.pc.list.append(avd("older_google", "23"))
         self.ready(self.agent("a")); self.ready(self.agent("b"), gpu="host", features=["Vulkan"]); self.ready(self.agent("c"), api="lowest", features=["X"])
         found = [(f[f.index("-gpu") + 1], f[f.index("-feature") + 1] if "-feature" in f else None) for _, f in self.pc.launched]
-        self.assertEqual(found, [("swiftshader_indirect", None), ("host", "Vulkan"), ("swiftshader_indirect", "X,-GLDMA,-GLDMA2")])
+        self.assertEqual(found, [("host", None), ("host", "Vulkan"), ("host", "X,-GLDMA,-GLDMA2")])
+
+    def test_software_drawing_only_as_a_fallback(self):
+        def drawn(): return [f[f.index("-gpu") + 1] for _, f in self.pc.launched]
+        self.pc.hang = 1; self.ready(self.agent("a")); self.assertEqual(drawn(), ["host", "swiftshader_indirect"])
+        self.pc.hang = 1; self.ready(self.agent("b"), gpu="host"); self.assertEqual(drawn()[2:], ["host", "host"])
+        self.pc.gpu = False; self.ready(self.agent("c")); self.ready(self.agent("d"), gpu="software")
+        self.assertEqual(drawn()[4:], ["swiftshader_indirect"] * 2)
 
     def test_avd_with_a_read_only_file_is_deleted_completely(self):
         machine, home = Machine.__new__(Machine), Path(self.folder)

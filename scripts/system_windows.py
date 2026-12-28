@@ -112,6 +112,10 @@ def kill(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, **QUIET)
 
 
+def has_gpu():
+    return True  # if it cannot be used, the second try draws in software
+
+
 def is_arm():
     return os.environ.get("PROCESSOR_ARCHITEW6432", os.environ.get("PROCESSOR_ARCHITECTURE", "")).upper() == "ARM64"
 

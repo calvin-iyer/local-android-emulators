@@ -122,7 +122,7 @@ def main():
     p.add_argument("--play", action="store_true", help="needs the Play Store")
     p.add_argument("--root", action="store_true", help="needs 'adb root'")
     p.add_argument("--tablet", action="store_true")
-    p.add_argument("--gpu", choices=["host"], help="draw with the PC's graphics card instead of in software")
+    p.add_argument("--gpu", choices=["host", "software"], help="draw with the graphics card (default if there is one) or in software")
     p.add_argument("--feature", action="append", metavar="NAME", help="emulator feature to switch on, such as Vulkan; --feature=-NAME switches it off")
     p.add_argument("--keep", metavar="AVD", help="a protected AVD with its data, such as one that is signed in")
     p.add_argument("--label", default="", help="a name for a second emulator")

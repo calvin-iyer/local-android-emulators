@@ -33,6 +33,7 @@ On a 16-thread PC with 64 GB of RAM, Windows 11, emulator 36.6.11 and Windows Hy
 | Android 7 crashes in most starts | Its kernel panics in `goldfish_dma_mmap`. With `-feature -GLDMA,-GLDMA2`, 8 of 8 starts worked, and 14 of 14 on emulator 37.3.10. The first two starts right after that update hung for an unknown reason |
 | Vulkan on Android 17 crashes emulator 36.6.11 | With `-gpu host -feature Vulkan`, `cmd gpu vkjson` ended the emulator with `FATAL: Unhandled V`. Android 14 was fine, and so were both with emulators 37.2.13 and 37.3.10. `-gpu host` alone gives no Vulkan device |
 | A slow start looks like a hung one | GitHub's Intel Mac was online after about 2 minutes and started after 10, always using about one CPU core. A hung start uses almost none. So a start is given up early only if it uses less than 0.2 of a core |
+| Drawing in software can crash the emulator | On emulator 37.3.10 a Flutter test ended it with `0xc0000005` on Android 14 and 17, without a crash report or a line in the log. It happened with `swiftshader_indirect`, `lavapipe` and, in 1 of 2 runs, `swangle`; the driver name was SwiftShader each time. With `host` the test passed. So the graphics card is the default, and software is used only if there is none or the first try fails |
 | `sys.boot_completed` comes before the screen is drawn | Android 7 screenshots were black for about 1 s. So "ready" also waits for the home or lock screen |
 
 ## Differences between systems
@@ -51,10 +52,14 @@ On a 16-thread PC with 64 GB of RAM, Windows 11, emulator 36.6.11 and Windows Hy
 
 **Reservations**
 - Each one gets a name such as `lease-my-app-3f2a`, a free port from 5560 to 5584, and a clean `-read-only` copy.
+  Ports are used in turn, so that a script that still holds an old serial does not reach the next owner.
   5554 and 5556 stay unused, so old notes that name them fail instead of reaching another agent's device.
 - The owner is the Claude session, found through `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID`. Other agents pass `--owner` and `--pid`.
 - A reservation ends with `release`, when the owner's process is gone, or after 30 minutes without a device command.
 - Subagents share their session's reservation. For another device they pass `--label`.
+
+- An emulator that ended by itself leaves its log, and on Windows its exit code, in `agent-emulators-tmp/ended-by-itself`. The last
+  10 are kept. On Windows a small process waits beside each emulator to note the code.
 
 **Protected AVDs** are never wiped, deleted or copied. They run as themselves, keep their data, serve one agent at a time and are
 shut down normally.

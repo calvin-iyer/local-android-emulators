@@ -94,7 +94,8 @@ python scripts/emu.py release --owner my-agent --pid 1234
 ## What it leaves on your computer
 
 - Reservations and settings in `.android/agent-emulators` in your home folder
-- Data of running copies in `agent-emulators-tmp`, next to your AVD folder. It is removed when an emulator closes
+- Data of running copies in `agent-emulators-tmp`, next to your AVD folder. It is removed when an emulator closes, except the
+  logs of the last 10 emulators that ended by themselves
 - AVDs it created, named `agents_...`
 
 It sends nothing to its author, has no analytics and makes no network requests of its own.

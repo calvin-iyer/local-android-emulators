@@ -29,7 +29,7 @@ SAME_START = 3  # seconds; Linux calculates start times from the clock, so they 
 GAME_WARNING = 120
 PER_TYPE = 2
 SHELLS = {"bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd"}
-SOFTWARE_GPU = "swangle"  # not swiftshader_indirect or lavapipe: a Flutter test crashed the emulator with those
+SOFTWARE_GPU = "swiftshader_indirect"  # only a fallback: a Flutter test crashed the emulator with each software mode
 OLD_KERNEL = ["-GLDMA", "-GLDMA2"]  # Android 7: without this its kernel panics in goldfish_dma_mmap in most starts
 
 SCHEMA = """
@@ -432,10 +432,11 @@ class Leases:
         db.execute("delete from waiting where id=?", (me["id"] if me else db.execute("select max(id) from waiting").fetchone()[0],))
         return lease, None
 
-    def launch(self, lease, window):
+    def launch(self, lease, window, retry=False):
         need = json.loads(lease["need"])
         features = list(need.get("features", []))
-        flags = ["-gpu", need.get("gpu", SOFTWARE_GPU), "-no-snapshot", *{"copy": ["-read-only"], "keep": [], "prepare": ["-wipe-data"]}[lease["kind"]]]
+        gpu = need.get("gpu") or ("software" if retry or not self.machine.has_gpu() else "host")
+        flags = ["-gpu", {"software": SOFTWARE_GPU}.get(gpu, gpu), "-no-snapshot", *{"copy": ["-read-only"], "keep": [], "prepare": ["-wipe-data"]}[lease["kind"]]]
         if number(next(a["api"] for a in self.machine.avds() if a["name"] == lease["avd"])) < number("26"):
             features += OLD_KERNEL
         if features:
@@ -491,7 +492,7 @@ class Leases:
                     raise Refused(f"The emulator did not start in 2 tries. The end of its log:\n{log}")
                 self.close({**lease, "kind": "copy"})
                 sample = None
-                self.launch(lease, window)
+                self.launch(lease, window, retry=True)
             elif hung or now - lease["launched"] > BOOT_LIMIT:
                 self.end(lease)
                 raise Refused(f"Android did not finish starting in {(now - lease['launched']) / 60:.0f} minutes.")
