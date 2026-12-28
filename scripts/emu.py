@@ -136,6 +136,8 @@ def main():
     p.add_argument("--play", action="store_true", help="needs the Play Store")
     p.add_argument("--root", action="store_true", help="needs 'adb root'")
     p.add_argument("--tablet", action="store_true")
+    p.add_argument("--gpu", choices=["host"], help="draw with the PC's graphics card instead of in software")
+    p.add_argument("--feature", action="append", metavar="NAME", help="emulator feature to switch on, such as Vulkan; --feature=-NAME switches it off")
     p.add_argument("--keep", metavar="AVD", help="a protected AVD with its data, such as one that is signed in")
     p.add_argument("--label", default="", help="a name for a second emulator")
     p.add_argument("--wait", type=int, default=RESERVE_LIMIT, metavar="SECONDS", help="give up waiting after this long; default 540")
@@ -167,17 +169,20 @@ def main():
 
     if args.action in ("reserve", "prepare"):
         me = owner()
-        for text in leases.events(me):
-            print(text)
+        news = leases.events(me)
+        if not getattr(args, "json", False):
+            for text in news:
+                print(text)
         if args.action == "prepare":
             state, details = leases.prepare(me, args.avd)
         else:
-            need = {"api": args.api, "play": args.play, "root": args.root, "tablet": args.tablet, "keep": args.keep}
+            need = {"api": args.api, "play": args.play, "root": args.root, "tablet": args.tablet, "keep": args.keep,
+                    "gpu": args.gpu, "features": sorted(set(args.feature or []))}
             state, details = leases.reserve(me, need, args.label, args.window, args.wait)
         if state == "waiting":
             details["colab"] = details["waited"] >= OFFER_COLAB_AFTER
         if getattr(args, "json", False):
-            print(json.dumps({"state": state, **details}))
+            print(json.dumps({"state": state, "news": news, **details}))
         elif state == "waiting":
             print(f"WAITING, no emulator yet. Place {details['place']}: {details['reason']}. Waited {details['waited'] / 60:.0f} min.")
             print("Run the same command again to keep waiting. Your place is kept for 10 minutes.")

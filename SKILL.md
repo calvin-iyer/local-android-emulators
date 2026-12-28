@@ -21,6 +21,8 @@ All commands: `python "${CLAUDE_SKILL_DIR}/scripts/emu.py" <action>`. If that va
    | `adb root` | `--root` (not with `--play`) |
    | Tablet | `--tablet` |
    | A signed-in Google account | `--keep AVD`, one that `catalog` shows as protected (see below) |
+   | Vulkan, or graphics from the PC's graphics card | `--gpu host --feature Vulkan` |
+   | Another emulator feature | `--feature NAME`, or `--feature=-NAME` to switch it off |
    | See the window | `--window` |
 
 2. **Exit code 3 and `WAITING`** means no emulator yet. Run the same command again to keep your place. Do not start one another way.
@@ -35,6 +37,8 @@ All commands: `python "${CLAUDE_SKILL_DIR}/scripts/emu.py" <action>`. If that va
 - **The device is new each time.** Nothing you install or change survives `release`. Save screenshots and logs first.
 - **Reservations end by themselves** when your session ends, or after 30 minutes without a device command. A command that is still
   running counts as use.
+- **A script that needs a fresh device per test part** may run `release` and `reserve --json` itself, as often as needed. It must handle
+  exit code 3, because another agent may take the free place in between.
 - **Subagents** share your reservation. For a second emulator, pass `--label NAME` to `reserve` and `release`.
 - **Notes or scripts that name `emulator-5554`, `emulator-5556` or an AVD** are out of date. Pass your own serial instead.
 - **A script that picks its own device** is not checked by the hook. Read it first, and make it use your serial.
@@ -57,6 +61,7 @@ apps that are not yours. Use it only when the test needs the account.
 | `game on`, `game off` | Game mode. On: all emulators close within 2 minutes and none can start. The user has desktop shortcuts for it. Never switch it off yourself |
 | `cleanup` | Lists AVDs above 2 per type (services and form; the lowest and the latest version stay). `cleanup --delete NAME...` deletes for good: show the user the list with sizes and get a yes for each name |
 | `prepare AVD` | Wipes an AVD, so that its copies are clean |
+| Editing `~/.android/agent-emulators/extra.json` | Android versions beyond the 2 per type, as `{"agents_phone_google_api_34": "reason"}`. `reserve --api 34` then creates it, and `cleanup` leaves it alone |
 | Editing `~/.android/agent-emulators/protected.json` | AVDs that are never copied, wiped or deleted, with the reason: `{"My_AVD": "signed in to Play Games"}` |
 
 ## Problems
@@ -67,6 +72,7 @@ apps that are not yours. Use it only when the test needs the account.
 | `was closed: ...` | Reserve again. The text says why |
 | `did not start in 2 tries` | The AVD's data may be damaged. Tell the user; `prepare` repairs it by wiping it |
 | `Another emulator instance is running` | Something outside this tool holds that AVD. `status` lists it. Tell the user |
+| The emulator disappears when an app uses Vulkan | Emulator 36.6 crashes with Vulkan on Android 17, and 37.3 does not. Tell the user to update the emulator, or use `--api 34` |
 | `Cannot tell which agent this is` | Pass `--owner` and `--pid` |
 
 Limits and rules are at the top of `scripts/leases.py`. The reasons are in `docs/design.md`.
