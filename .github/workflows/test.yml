@@ -1,0 +1,27 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checked-out files have LF line endings
+        run: |
+          git ls-files --eol
+          ! git ls-files --eol | grep -E 'w/(crlf|mixed)'
+      - name: Python version
+        run: python -c "import sys; print(sys.version); assert sys.version_info >= (3, 12)"
+      - name: Reservation rules, with a fake PC
+        run: python tests/test_leases.py
+      - name: What the hook blocks and allows
+        run: python tests/test_hook.py

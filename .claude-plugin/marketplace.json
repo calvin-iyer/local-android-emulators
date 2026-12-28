@@ -1,0 +1,12 @@
+{
+  "name": "local-android-emulators",
+  "description": "Share local Android emulators between coding agents",
+  "owner": { "name": "calvin-iyer" },
+  "plugins": [
+    {
+      "name": "local-android-emulators",
+      "source": "./",
+      "description": "Gives every coding agent on a Windows PC its own Android emulator, with a queue, an AVD catalog and a game mode."
+    }
+  ]
+}

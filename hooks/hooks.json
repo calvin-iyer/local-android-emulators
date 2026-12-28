@@ -1,0 +1,13 @@
+{
+  "description": "Refuses device commands on Android emulators that this session has not reserved",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|PowerShell|Monitor|mcp__.*mobile.*)$",
+        "hooks": [
+          { "type": "command", "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.py\"", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}
