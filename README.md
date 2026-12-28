@@ -72,7 +72,7 @@ python scripts/emu.py release --owner my-agent --pid 1234
 
 | Command | Does |
 |---|---|
-| `reserve` | Waits for a place, starts an emulator and prints its serial. Options: `--play`, `--api`, `--root`, `--tablet`, `--window`, `--keep`, `--gpu host`, `--feature` |
+| `reserve` | Waits for a place, starts an emulator and prints its serial. Options: `--play`, `--api`, `--root`, `--tablet`, `--window`, `--keep`, `--gpu software`, `--feature` |
 | `release` | Closes your emulator |
 | `status`, `catalog` | What runs, who waits, and which AVDs and images exist |
 | `cleanup` | Lists AVDs above the limit; `--delete NAME` deletes them for good |

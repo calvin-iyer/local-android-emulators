@@ -21,7 +21,7 @@ All commands: `python "${CLAUDE_SKILL_DIR}/scripts/emu.py" <action>`, with `pyth
    | `adb root` | `--root` (not with `--play`) |
    | Tablet | `--tablet` |
    | A signed-in Google account | `--keep AVD`, one that `catalog` shows as protected (see below) |
-   | Vulkan, or graphics from the PC's graphics card | `--gpu host --feature Vulkan` |
+   | Vulkan (other graphics use the graphics card already) | `--gpu host --feature Vulkan` |
    | Another emulator feature | `--feature NAME`, or `--feature=-NAME` to switch it off |
    | See the window | `--window` |
 
